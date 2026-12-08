@@ -6,3 +6,5 @@ outputs/
 .vscode/
 .DS_Store
 *.log
+*.egg-info/
+.pytest_cache/
