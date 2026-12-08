@@ -1,0 +1,80 @@
+"""Endpoints, image encoding, aesthetic scorer selection and the chat app's streaming helpers."""
+import base64
+import io
+import sys
+from pathlib import Path
+
+import pytest
+from PIL import Image
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+from t2i_eval import llm  # noqa: E402
+from t2i_eval.agent import AgentConfig, ChatSession, PromptCraftAgent, TemplateComposer  # noqa: E402
+from t2i_eval.app import bot_message, parsed_message, round_message, run_streaming  # noqa: E402
+from t2i_eval.generation import MockGenerator  # noqa: E402
+from t2i_eval.judge import MockJudge  # noqa: E402
+from t2i_eval.metrics import compute_aesthetic_score  # noqa: E402
+from t2i_eval.req_parser import RuleParser  # noqa: E402
+
+COVER = "Three red cats to the left of a sofa, flat poster style, with the word SALE."
+
+
+def test_resolve_base_url_precedence(monkeypatch):
+    for v in [*llm.ROLE_BASE_URL_ENV.values(), "OPENAI_BASE_URL"]:
+        monkeypatch.delenv(v, raising=False)
+    assert llm.resolve_base_url("judge") is None
+    monkeypatch.setenv("OPENAI_BASE_URL", "http://shared/v1")
+    assert llm.resolve_base_url("judge") == "http://shared/v1"
+    monkeypatch.setenv("PROMPTCRAFT_JUDGE_BASE_URL", "http://judge/v1")
+    assert llm.resolve_base_url("judge") == "http://judge/v1"
+    assert llm.resolve_base_url("llm") == "http://shared/v1"
+    assert llm.resolve_base_url("judge", "http://flag/v1") == "http://flag/v1"
+
+
+def test_self_hosted_endpoint_needs_no_api_key(monkeypatch):
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    chat = llm.OpenAIChat("qwen", base_url="http://127.0.0.1:8001/v1")
+    assert chat.client.api_key == "EMPTY" and str(chat.client.base_url).startswith("http://127.0.0.1:8001")
+
+
+def test_image_data_url_downscales(tmp_path):
+    p = tmp_path / "big.png"
+    Image.new("RGB", (1024, 1024), (200, 10, 10)).save(p)
+    url = llm.image_data_url(p)
+    img = Image.open(io.BytesIO(base64.b64decode(url.split(",", 1)[1])))
+    assert url.startswith("data:image/png;base64,") and max(img.size) == llm.IMAGE_MAX_SIDE
+
+
+def test_aesthetic_scorer_selection(tmp_path):
+    p = tmp_path / "x.png"
+    Image.new("RGB", (64, 64), (128, 128, 128)).save(p)
+    assert 0.0 <= compute_aesthetic_score(p, "heuristic") <= 1.0
+    with pytest.raises(ValueError):
+        compute_aesthetic_score(p, "nope")
+
+
+def _session(tmp_path):
+    agent = PromptCraftAgent(TemplateComposer(), MockGenerator(), judge=MockJudge("mock-loop"),
+                             config=AgentConfig(max_rounds=3, explain=False))
+    return ChatSession(RuleParser(), agent, tmp_path)
+
+
+def test_streaming_yields_every_round_then_result(tmp_path):
+    session = _session(tmp_path)
+    events = list(run_streaming(session.send, COVER))
+    kinds = [k for k, _ in events]
+    assert kinds[-1] == "done" and set(kinds[:-1]) == {"round"}
+    res = events[-1][1]
+    assert len(kinds) - 1 == res["n_rounds"]
+    assert "Round 1" in round_message(events[0][1]) and "Prompt:" in round_message(events[0][1])
+    assert "Final prompt" in bot_message(res) and "Done" in bot_message(res)
+    assert 'text "SALE"' in parsed_message(session) and "3 x red cat" in parsed_message(session)
+
+
+def test_streaming_reports_errors_instead_of_raising():
+    def boom(on_round=None):
+        raise RuntimeError("server down")
+
+    (kind, exc), = list(run_streaming(boom))
+    assert kind == "error" and "server down" in str(exc)

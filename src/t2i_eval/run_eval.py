@@ -51,7 +51,16 @@ def _parser() -> argparse.ArgumentParser:
     g.add_argument("--mock", action="store_true", help="offline stand-ins for LLM, generator and judges")
     g.add_argument("--guides", default="data/kb/guidelines.json")
     g.add_argument("--overwrite", action="store_true", help="recompute records that already exist")
-    g.add_argument("--port", type=int, default=7860)
+    e = p.add_argument_group("endpoints (OpenAI-compatible; default: role env var, then OPENAI_BASE_URL)")
+    e.add_argument("--llm-base-url", default=None, help="env PROMPTCRAFT_LLM_BASE_URL")
+    e.add_argument("--loop-judge-base-url", default=None, help="env PROMPTCRAFT_LOOP_JUDGE_BASE_URL")
+    e.add_argument("--judge-base-url", default=None, help="env PROMPTCRAFT_JUDGE_BASE_URL")
+    w = p.add_argument_group("app")
+    w.add_argument("--port", type=int, default=7860)
+    w.add_argument("--host", default="127.0.0.1", help="0.0.0.0 to reach the app on a GPU node")
+    w.add_argument("--share", action="store_true", help="also create a public Gradio link")
+    p.add_argument("--aesthetic", choices=["laion", "heuristic"], default="laion",
+                   help="aesthetic scorer for the metrics stage (laion = LAION aesthetic predictor v2)")
     return p
 
 
@@ -75,19 +84,24 @@ def _session_factory(a, out: Path):
     from .conditions import build_agent
     from .req_parser import LLMParser, RuleParser
 
+    from .generation import DiffusersGenerator, MockGenerator
+
+    generator = MockGenerator() if a.mock else DiffusersGenerator()  # shared: SDXL is loaded once
+
     def make():
         stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
         agent = build_agent("C", a.models[0], llm_model=a.llm_model, loop_judge_model=a.loop_judge_model,
-                            mock=a.mock, guides=a.guides, profile_path=out / "capability_profile.json",
+                            mock=a.mock, generator=generator, guides=a.guides,
+                            llm_base_url=a.llm_base_url, loop_judge_base_url=a.loop_judge_base_url, profile_path=out / "capability_profile.json",
                             failures_path=out / "kb" / "failure_cases.json",
                             log_path=out / "logs" / f"chat-{stamp}.jsonl", max_rounds=a.max_rounds,
                             patience=a.patience, loop_metrics=a.loop_metrics, explain=True)
         if a.mock:
             parser = RuleParser()
         else:
-            from .llm import OpenAIChat
+            from .llm import OpenAIChat, resolve_base_url
 
-            parser = LLMParser(OpenAIChat(a.llm_model))
+            parser = LLMParser(OpenAIChat(a.llm_model, resolve_base_url("llm", a.llm_base_url)))
         return ChatSession(parser, agent, out / "chat" / stamp)
     return make
 
@@ -135,11 +149,15 @@ def main(argv=None):
             records = upsert_records(records, [rec])
             save_json(records_path, records)
 
+        from .generation import DiffusersGenerator, MockGenerator
+
+        generator = MockGenerator() if a.mock else DiffusersGenerator()  # pipelines reused across conditions
         for cond in a.conditions:
             for m in a.models:
                 try:
                     agent = build_agent(cond, m, llm_model=a.llm_model, loop_judge_model=a.loop_judge_model,
-                                        mock=a.mock, guides=a.guides, profile_path=out / "capability_profile.json",
+                                        mock=a.mock, generator=generator, guides=a.guides,
+                                        llm_base_url=a.llm_base_url, loop_judge_base_url=a.loop_judge_base_url, profile_path=out / "capability_profile.json",
                                         failures_path=out / "kb" / "failure_cases.json",
                                         log_path=out / "logs" / f"agent-{cond}-{m}.jsonl",
                                         max_rounds=a.max_rounds, patience=a.patience, loop_metrics=a.loop_metrics)
@@ -157,15 +175,19 @@ def main(argv=None):
     if a.stage == "metrics":
         from .metrics import compute_metrics_for_records
 
-        todo = [r for r in records if a.overwrite or r.get("clip_score") is None]
-        save_json(records_path, upsert_records(records, compute_metrics_for_records(todo)))
+        todo = [r for r in records if a.overwrite or r.get("clip_score") is None
+                or r.get("aesthetic_model") != a.aesthetic]
+        save_json(records_path, upsert_records(records, compute_metrics_for_records(todo, a.aesthetic)))
         print(f"Scored {len(todo)} records.")
     elif a.stage == "judge":
         from .judge import MockJudge, OpenAIVisionJudge, process_judge_batch
 
         if not a.judge_model:
             p.error("--judge-model is required for the judge stage (use 'mock' for a smoke test only)")
-        client = MockJudge(a.judge_model) if a.judge_model.startswith("mock") else OpenAIVisionJudge(a.judge_model)
+        from .llm import resolve_base_url
+
+        client = (MockJudge(a.judge_model) if a.judge_model.startswith("mock")
+                  else OpenAIVisionJudge(a.judge_model, resolve_base_url("judge", a.judge_base_url)))
         try:
             judged = process_judge_batch(records, client, a.loop_judge_model, skip_done=not a.overwrite)
         except ValueError as exc:
@@ -214,7 +236,7 @@ def main(argv=None):
         _check_agent_args(p, a)
         from .app import launch
 
-        launch(_session_factory(a, out), port=a.port)
+        launch(_session_factory(a, out), port=a.port, host=a.host, share=a.share)
 
 
 def _check_agent_args(p, a) -> None:

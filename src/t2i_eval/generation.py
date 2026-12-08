@@ -15,8 +15,13 @@ def load_model_pipeline(hf_id: str, device: str | None = None):
     from diffusers import AutoPipelineForText2Image
 
     device = device or ("cuda" if torch.cuda.is_available() else "cpu")
-    dtype = torch.float16 if device == "cuda" else torch.float32
-    return AutoPipelineForText2Image.from_pretrained(hf_id, torch_dtype=dtype).to(device), device
+    if device == "cuda":  # fp16 weights: half the download and the GPU memory
+        pipe = AutoPipelineForText2Image.from_pretrained(hf_id, torch_dtype=torch.float16, variant="fp16",
+                                                         use_safetensors=True)
+    else:
+        pipe = AutoPipelineForText2Image.from_pretrained(hf_id, torch_dtype=torch.float32)
+    pipe.set_progress_bar_config(disable=True)
+    return pipe.to(device), device
 
 
 def generate_images(bank: list[dict], model_key: str, output_dir: str | Path) -> list[dict]:

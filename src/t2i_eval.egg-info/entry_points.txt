@@ -1,0 +1,2 @@
+[console_scripts]
+promptcraft = t2i_eval.run_eval:main

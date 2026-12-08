@@ -255,7 +255,8 @@ class PromptCraftAgent:
                 "explainer": usage_of(self.explainer)}
 
     def run(self, request: str, checklist: dict, seed: int, out_dir: str | Path, run_id: str,
-            source_prompt_id=None, base_prompt: str | None = None) -> dict:
+            source_prompt_id=None, base_prompt: str | None = None, on_round=None) -> dict:
+        """`on_round(round_dict)` is called after each round is judged (used to stream progress to the UI)."""
         cfg = self.config
         elements = flatten_checklist(checklist)
         u0, t0 = self._usage(), time.time()
@@ -294,6 +295,8 @@ class PromptCraftAgent:
                 rnd["aesthetic_score"] = compute_aesthetic_score(path)
             rounds.append(rnd)
             self.log.append({"run_id": run_id, "request": request, **rnd})
+            if on_round is not None:
+                on_round(rnd)
 
             if self.judge is None:  # condition B: no feedback signal, single shot
                 best, stop = rnd, "single_shot"
@@ -338,7 +341,7 @@ class ChatSession:
     def request(self) -> str:
         return TURN_SEP.join(self.history)
 
-    def send(self, message: str) -> dict:
+    def send(self, message: str, on_round=None) -> dict:
         self.history.append(message)
         try:
             self.checklist = self.parser.parse(self.history, self.checklist)
@@ -346,17 +349,17 @@ class ChatSession:
             from .req_parser import RuleParser
 
             self.checklist = RuleParser().parse(self.history, self.checklist)
-        return self._run()
+        return self._run(on_round)
 
-    def regenerate(self) -> dict:
+    def regenerate(self, on_round=None) -> dict:
         if not self.history:
             raise ValueError("nothing to regenerate yet")
         self.seed += 1
-        return self._run()
+        return self._run(on_round)
 
-    def _run(self) -> dict:
+    def _run(self, on_round=None) -> dict:
         base = self.results[-1]["final_prompt"] if self.results else None
         res = self.agent.run(self.request, self.checklist, self.seed, self.out_dir,
-                             run_id=f"turn{len(self.results) + 1:02d}", base_prompt=base)
+                             run_id=f"turn{len(self.results) + 1:02d}", base_prompt=base, on_round=on_round)
         self.results.append(res)
         return res

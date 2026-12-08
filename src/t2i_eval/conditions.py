@@ -17,6 +17,7 @@ from pathlib import Path
 from .agent import (AgentConfig, DirectComposer, LLMComposer, LLMExplainer, LogStore, OneShotRewriter,
                     PromptCraftAgent, TemplateComposer, TemplateExplainer)
 from .knowledge import DEFAULT_GUIDES, Retriever
+from .llm import resolve_base_url
 
 AGENT_CONDITIONS = ["B", "C", "D"]
 
@@ -31,8 +32,13 @@ def profile_notes(profile_path, model: str) -> list[str]:
 def build_agent(condition: str, model: str, *, llm_model: str | None = None, loop_judge_model: str | None = None,
                 mock: bool = False, generator=None, guides=DEFAULT_GUIDES, profile_path=None, failures_path=None,
                 log_path=None, max_rounds: int = 4, patience: int = 2, loop_metrics: bool = False,
-                explain: bool = False) -> PromptCraftAgent:
-    """Wire up one condition. `mock=True` uses only offline stand-ins (pipeline smoke test)."""
+                explain: bool = False, llm_base_url: str | None = None,
+                loop_judge_base_url: str | None = None) -> PromptCraftAgent:
+    """Wire up one condition. `mock=True` uses only offline stand-ins (pipeline smoke test).
+
+    Pass a shared `generator` when building several agents in one process (e.g. one per chat
+    session), so the diffusion pipelines are loaded onto the GPU only once.
+    """
     from .generation import DiffusersGenerator, MockGenerator
     from .judge import MockJudge, OpenAIVisionJudge
 
@@ -43,7 +49,7 @@ def build_agent(condition: str, model: str, *, llm_model: str | None = None, loo
     if condition != "B" and not mock and not loop_judge_model:
         raise ValueError("--loop-judge-model is required for conditions C and D unless --mock")
     generator = generator or (MockGenerator() if mock else DiffusersGenerator())
-    llm = None if mock else _chat(llm_model)
+    llm = None if mock else _chat(llm_model, resolve_base_url("llm", llm_base_url))
 
     if condition == "B":
         composer = DirectComposer() if mock else OneShotRewriter(llm)
@@ -51,11 +57,12 @@ def build_agent(condition: str, model: str, *, llm_model: str | None = None, loo
                                 config=AgentConfig(model=model, max_rounds=1, use_rag=False, explain=False),
                                 log_store=LogStore(log_path))
 
-    judge = MockJudge("mock-loop") if mock else OpenAIVisionJudge(loop_judge_model)
+    loop_url = resolve_base_url("loop_judge", loop_judge_base_url)
+    judge = MockJudge("mock-loop") if mock else OpenAIVisionJudge(loop_judge_model, loop_url)
     use_rag = condition == "C"
     retriever = Retriever.from_paths(guides, profile_path, failures_path) if use_rag else None
     composer = TemplateComposer() if mock else LLMComposer(llm)
-    explainer = (TemplateExplainer() if mock else LLMExplainer(_chat(loop_judge_model))) if explain else None
+    explainer = (TemplateExplainer() if mock else LLMExplainer(_chat(loop_judge_model, loop_url))) if explain else None
     cfg = AgentConfig(model=model, max_rounds=max_rounds, patience=patience, use_rag=use_rag,
                       loop_metrics=loop_metrics, explain=explain)
     return PromptCraftAgent(composer, generator, judge=judge, retriever=retriever, explainer=explainer,
@@ -63,10 +70,10 @@ def build_agent(condition: str, model: str, *, llm_model: str | None = None, loo
                             capability_notes=profile_notes(profile_path, model) if use_rag else [])
 
 
-def _chat(model):
+def _chat(model, base_url=None):
     from .llm import OpenAIChat
 
-    return OpenAIChat(model)
+    return OpenAIChat(model, base_url)
 
 
 def run_condition(bank: list[dict], condition: str, model: str, agent: PromptCraftAgent, image_dir: str | Path,

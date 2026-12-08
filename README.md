@@ -20,7 +20,7 @@ This repo implements the system described in the paper *PromptCraft: An Evaluati
 | (e) Iteration controller: stop when all pass, after at most 4 rounds, or after 2 rounds without improvement | `PromptCraftAgent.run` (`max_rounds=4`, `patience=2`). Score = element pass rate, with CLIPScore as tie-breaker when `--loop-metrics` is on. The best round is returned |
 | (f) Log store: per-round prompt, parameters, seed, image path, scores | `agent.LogStore` → `outputs/logs/*.jsonl` |
 | Final image + design-language explanation | `agent.LLMExplainer` (vision LLM: composition, color, hierarchy, honest failure notes) |
-| (g) Gradio chat front end | `app.py` (chat, then best round and all rounds, then element checklist and design note; Regenerate and Download) |
+| (g) Gradio chat front end | `app.py`: the chat streams every round (thought, prompt, judge verdicts), then posts the final image and the design note. Side panels show the best round, all rounds and the element checklist; Regenerate, New chat and Download buttons |
 | Two models: SDXL, SDXL-Turbo (quality–speed trade-off) | `generation.MODELS` |
 | Conditions (A) direct, (B) one-shot rewrite, (C) agent + RAG, (D) agent without RAG | A: `generate` stage. B/C/D: `conditions.py` (`agent-run` stage) |
 | Element pass rate by category, CLIPScore, aesthetic, human ratings, rounds, latency, cost | `analysis.py`: `condition_summary`, `category_table`, `paired_gain_vs_baseline` (per-prompt gain over A with bootstrap CI) |
@@ -35,10 +35,17 @@ This repo implements the system described in the paper *PromptCraft: An Evaluati
 
 ```bash
 pip install -e .            # add .[app] for the Gradio front end, .[test] for pytest
-export OPENAI_API_KEY=...   # any OpenAI-compatible endpoint; set OPENAI_BASE_URL for others
 ```
 
-The LLM, the in-loop judge and the evaluation judge are all model names on that endpoint. The in-loop judge and the evaluation judge must be different models. Generation needs a GPU for practical speed.
+The LLM, the in-loop judge and the evaluation judge are model names on OpenAI-compatible endpoints. The in-loop judge and the evaluation judge must be different models. Each role can have its own server: `PROMPTCRAFT_LLM_BASE_URL`, `PROMPTCRAFT_LOOP_JUDGE_BASE_URL` and `PROMPTCRAFT_JUDGE_BASE_URL` (or the `--*-base-url` flags), falling back to `OPENAI_BASE_URL`. A self-hosted server needs no `OPENAI_API_KEY`.
+
+**Default deployment (no paid API):** one GPU node with vLLM serving Qwen2.5-VL-7B (agent, parser and in-loop judge) and InternVL3-8B (evaluation judge), plus SDXL and SDXL-Turbo in diffusers. `scripts/` holds the vLLM launcher, the full pipeline, a SLURM job and the demo launcher. See [docs/gpu_setup.md](docs/gpu_setup.md).
+
+```bash
+sbatch --export=ALL,LIMIT=5 scripts/phase2.sbatch   # pilot, 25 prompts
+sbatch scripts/phase2.sbatch                        # full run
+scripts/demo_app.sh                                 # chat app on a GPU node
+```
 
 ## Full Phase 2 run
 
@@ -62,7 +69,7 @@ python -m t2i_eval analyze --human-sheets outputs/human/annotator_1.csv outputs/
 
 `outputs/analysis.json` then contains `condition_summary` (pass rate with CI, all-pass rate, CLIPScore, aesthetic score, rounds, latency, LLM calls and tokens, stop reasons), `gain_vs_A` per category, the per-category table, inter-annotator agreement, metric–human Spearman correlations and disagreement case studies.
 
-Useful flags: `--limit N` keeps N prompts per category (pilot runs); `--loop-metrics` adds CLIPScore and aesthetic score to every round; `--max-rounds` and `--patience` change the controller; `--overwrite` recomputes existing records instead of resuming.
+Useful flags: `--limit N` keeps N prompts per category (pilot runs); `--loop-metrics` adds CLIPScore and aesthetic score to every round; `--max-rounds` and `--patience` change the controller; `--overwrite` recomputes existing records instead of resuming; `--aesthetic laion|heuristic` picks the aesthetic scorer (default: LAION aesthetic predictor v2); `--host 0.0.0.0` and `--share` expose the app from a remote node.
 
 **Leakage guard.** Failure cases harvested from a benchmark prompt are never retrieved when the agent runs that same prompt. The capability profile is aggregate statistics from condition A on the same bank; report this when presenting condition C.
 
@@ -86,11 +93,11 @@ python -m t2i_eval judge --judge-model mock
 
 ## Known limitations
 
-- `compute_aesthetic_score` is a simple image-statistics heuristic, not a learned aesthetic model. Use the LAION aesthetic predictor before reporting final numbers.
 - The agent is "ReAct-style": every round has a logged thought and one fixed `generate_image` action, followed by the judge's observation. The LLM does not choose freely among tools.
 - `RuleParser` only knows the benchmark vocabulary. Use `LLMParser` (the default when `--llm-model` is set) for real requests.
 - Retrieval uses TF-IDF, not dense embeddings. The knowledge base is small and keyword-heavy, but dense retrieval can be swapped in behind `Retriever.retrieve`.
-- The Gradio front end is untested in CI. Its rendering helpers are unit-tested.
+- The Gradio layout itself is not tested in CI; its message rendering and round streaming are unit-tested, and the app was checked end to end in mock mode with `gradio_client`.
+- The LAION aesthetic predictor was trained on photographs and art ratings; it is a coarse signal for flat posters and text-heavy images.
 - The guidelines in `data/kb/guidelines.json` are general prompting advice, not measured results. Measured claims come only from the capability profile.
 - The SDXL-Turbo latency study (the paper's optional extension) needs a GPU run; the latency columns are already in `condition_summary`.
 - No measured results are included yet. Run the pipeline to produce them.

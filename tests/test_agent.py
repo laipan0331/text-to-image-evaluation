@@ -176,14 +176,14 @@ def test_llm_composer_prompt_contents_and_usage(tmp_path):
     seen = []
 
     class FakeCompletions:
-        def create(self, model, temperature, messages):
+        def create(self, model, temperature, messages, **kwargs):
             seen.append(messages)
             reply = '```json\n{"thought": "t", "prompt": "3 (three) red cats", "negative_prompt": "", "change_seed": false}\n```'
             return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=reply))],
                                    usage=SimpleNamespace(prompt_tokens=10, completion_tokens=5))
 
     chat = OpenAIChat.__new__(OpenAIChat)
-    chat.name, chat.temperature, chat.usage = "fake", 0.0, Usage()
+    chat.name, chat.temperature, chat.max_tokens, chat.usage = "fake", 0.0, 256, Usage()
     chat.client = SimpleNamespace(chat=SimpleNamespace(completions=FakeCompletions()))
     agent = PromptCraftAgent(LLMComposer(chat), MockGenerator(), judge=ScriptedJudge(fail_ids={0}, fail_rounds=1),
                              retriever=Retriever(guideline_docs()), config=AgentConfig(explain=False))
