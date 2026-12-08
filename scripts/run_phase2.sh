@@ -4,6 +4,7 @@
 #
 #   LIMIT=5 scripts/run_phase2.sh      # pilot: 5 prompts per category (25 prompts)
 #   scripts/run_phase2.sh              # full bank: 150 prompts
+#   OUT=outputs_smoke LIMIT=1 MODELS=sdxl-turbo scripts/run_phase2.sh   # smoke test
 #
 # Only one vLLM server runs at a time, so a single 40 GB GPU is enough:
 #   1. condition A images                          (diffusers)
@@ -24,36 +25,38 @@ export PROMPTCRAFT_LLM_BASE_URL=${PROMPTCRAFT_LLM_BASE_URL:-http://127.0.0.1:${A
 export PROMPTCRAFT_LOOP_JUDGE_BASE_URL=${PROMPTCRAFT_LOOP_JUDGE_BASE_URL:-$PROMPTCRAFT_LLM_BASE_URL}
 export PROMPTCRAFT_JUDGE_BASE_URL=${PROMPTCRAFT_JUDGE_BASE_URL:-http://127.0.0.1:${JUDGE_PORT:-8002}/v1}
 LIMIT_ARG=${LIMIT:+--limit $LIMIT}
+OUT=${OUT:-outputs}          # e.g. OUT=outputs_smoke keeps a smoke test apart from real results
+TE="$PY -m t2i_eval --output-dir $OUT"
 SERVE=scripts/serve_vllm.sh
 trap '$SERVE stop' EXIT
 
 step() { echo; echo "=== $(date '+%H:%M:%S') $* ==="; }
 
 step "1/6 condition A images"
-$PY -m t2i_eval generate --models $MODELS $LIMIT_ARG
+$TE generate --models $MODELS $LIMIT_ARG
 
 step "2/6 evaluation judge on condition A + capability profile"
 $SERVE judge
-$PY -m t2i_eval judge --judge-model "$JUDGE_NAME" --loop-judge-model "$AGENT_NAME"
-$PY -m t2i_eval analyze
+$TE judge --judge-model "$JUDGE_NAME" --loop-judge-model "$AGENT_NAME"
+$TE analyze
 $SERVE stop
 
 step "3/6 conditions B, C, D"
 $SERVE agent
-$PY -m t2i_eval agent-run --conditions B C D --models $MODELS $LIMIT_ARG \
+$TE agent-run --conditions B C D --models $MODELS $LIMIT_ARG \
     --llm-model "$AGENT_NAME" --loop-judge-model "$AGENT_NAME"
 $SERVE stop
 
 step "4/6 failure-case knowledge base"
-$PY -m t2i_eval kb-build
+$TE kb-build
 
 step "5/6 evaluation judge on B, C, D"
 $SERVE judge
-$PY -m t2i_eval judge --judge-model "$JUDGE_NAME" --loop-judge-model "$AGENT_NAME"
+$TE judge --judge-model "$JUDGE_NAME" --loop-judge-model "$AGENT_NAME"
 $SERVE stop
 
 step "6/6 metrics, human-rating sheets, analysis"
-$PY -m t2i_eval metrics --aesthetic laion
-[[ -f outputs/human/annotation_key.csv ]] || $PY -m t2i_eval human-export
-$PY -m t2i_eval analyze
-echo; echo "Done. Results: outputs/analysis.json  Records: outputs/records.json"
+$TE metrics --aesthetic laion
+[[ -f $OUT/human/annotation_key.csv ]] || $TE human-export
+$TE analyze
+echo; echo "Done. Results: $OUT/analysis.json  Records: $OUT/records.json"

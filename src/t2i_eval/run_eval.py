@@ -188,11 +188,14 @@ def main(argv=None):
 
         client = (MockJudge(a.judge_model) if a.judge_model.startswith("mock")
                   else OpenAIVisionJudge(a.judge_model, resolve_base_url("judge", a.judge_base_url)))
-        try:
-            judged = process_judge_batch(records, client, a.loop_judge_model, skip_done=not a.overwrite)
-        except ValueError as exc:
-            p.error(str(exc))
-        save_json(records_path, judged)
+        judged = list(records)
+        for i in range(0, len(judged), 50):  # save every 50 records so a killed job loses little work
+            try:
+                judged[i:i + 50] = process_judge_batch(judged[i:i + 50], client, a.loop_judge_model,
+                                                       skip_done=not a.overwrite)
+            except ValueError as exc:
+                p.error(str(exc))
+            save_json(records_path, judged)
         n_err = sum(1 for r in judged if r.get("judge_error"))
         print(f"Judged {len(judged)} records with {client.name} ({n_err} judge errors).")
     elif a.stage == "kb-build":
