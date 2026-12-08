@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "t2i-eval"
 version = "0.1.0"
-description = "Offline T2I benchmark for PromptCraft"
+description = "PromptCraft: evaluation-driven agentic chatbot for text-to-image creation, with its offline benchmark"
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
@@ -19,6 +19,13 @@ dependencies = [
     "scikit-learn>=1.4.2",
     "openai>=1.40.0",
 ]
+
+[project.optional-dependencies]
+app = ["gradio>=4.40"]
+test = ["pytest>=8"]
+
+[project.scripts]
+promptcraft = "t2i_eval.run_eval:main"
 
 [tool.setuptools]
 package-dir = {"" = "src"}

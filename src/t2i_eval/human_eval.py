@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import csv
+import json
 import random
+import shutil
 from itertools import combinations
 from pathlib import Path
 
@@ -18,9 +20,26 @@ HUMAN_RUBRIC = {
 }
 DIMENSIONS = list(HUMAN_RUBRIC)
 
+# Anchor descriptions for the low, middle and high scores of each dimension, shown to annotators
+# alongside reference images chosen in a calibration session (paper: "1-5 rubric ... with anchor examples").
+ANCHOR_DESCRIPTIONS = {
+    "instruction_following": {1: "most requested elements missing or wrong",
+                              3: "main subject right, one or two elements wrong (e.g. count off by one)",
+                              5: "every count, color, relation, text and style is satisfied"},
+    "composition": {1: "cluttered or cropped, no focal point",
+                    3: "readable layout, but awkward balance or weak hierarchy",
+                    5: "clear focal point, balanced layout, obvious reading order"},
+    "artifact_quality": {1: "severe distortions (melted shapes, extra limbs, unreadable text)",
+                         3: "minor artifacts visible on inspection",
+                         5: "no visible artifacts"},
+    "overall_usability": {1: "would not use, even as a reference",
+                          3: "usable after noticeable editing",
+                          5: "usable as-is in a poster or mock-up"},
+}
+
 
 def build_human_rubric() -> dict:
-    return {"scale": ANCHORS, "dimensions": HUMAN_RUBRIC}
+    return {"scale": ANCHORS, "dimensions": HUMAN_RUBRIC, "anchors": ANCHOR_DESCRIPTIONS}
 
 
 def export_annotation_sheets(records: list[dict], out_dir: str | Path, n_annotators: int = 2,
@@ -28,7 +47,7 @@ def export_annotation_sheets(records: list[dict], out_dir: str | Path, n_annotat
     """Write blind per-annotator CSVs plus a private key file.
 
     Annotators see only an opaque item id, the prompt, and the image path in shuffled order;
-    model names are hidden. An `overlap_frac` subset is shared by all annotators for agreement.
+    model and condition names are hidden (they are only in the key file). An `overlap_frac` subset is shared by all annotators for agreement.
     """
     rng = random.Random(seed)
     out = Path(out_dir)
@@ -45,16 +64,28 @@ def export_annotation_sheets(records: list[dict], out_dir: str | Path, n_annotat
 
     with open(out / "annotation_key.csv", "w", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
-        w.writerow(["item_id", "prompt_id", "model", "image_path", "is_overlap"])
+        w.writerow(["item_id", "prompt_id", "model", "condition", "image_path", "is_overlap"])
         for idx in order:
             r = records[idx]
-            w.writerow([item_ids[idx], r["prompt_id"], r["model"], r["image_path"], idx in overlap])
+            w.writerow([item_ids[idx], r["prompt_id"], r["model"], r.get("condition", "A"), r["image_path"],
+                        idx in overlap])
+    (out / "rubric.json").write_text(json.dumps(build_human_rubric(), indent=2), encoding="utf-8")
+    # Original paths name the model and condition (images/C/sdxl/...), so annotators get opaque copies.
+    blind_dir = out / "images"
+    blind_dir.mkdir(exist_ok=True)
+    blind_path = {}
+    for idx in order:
+        src = Path(records[idx]["image_path"])
+        dst = blind_dir / f"{item_ids[idx]}{src.suffix or '.png'}"
+        if src.exists():
+            shutil.copyfile(src, dst)
+        blind_path[idx] = str(dst)
     for a in range(n_annotators):
         with open(out / f"annotator_{a + 1}.csv", "w", newline="", encoding="utf-8") as f:
             w = csv.writer(f)
             w.writerow(["item_id", "prompt", "image_path", *DIMENSIONS])
             for idx in sorted(assigned[a], key=lambda i: item_ids[i]):
-                w.writerow([item_ids[idx], records[idx]["prompt"], records[idx]["image_path"],
+                w.writerow([item_ids[idx], records[idx]["prompt"], blind_path[idx],
                             *[""] * len(DIMENSIONS)])
 
 

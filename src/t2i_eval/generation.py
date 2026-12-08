@@ -43,3 +43,51 @@ def generate_images(bank: list[dict], model_key: str, output_dir: str | Path) ->
         rows.append({**item, "model": model_key, "image_path": str(path),
                      "steps": cfg["steps"], "guidance": cfg["guidance"], "latency_s": latency})
     return rows
+
+
+class DiffusersGenerator:
+    """The agent's `generate_image(prompt, negative_prompt, model, seed, steps, CFG)` tool.
+
+    Pipelines are loaded once per model and reused across rounds and prompts.
+    """
+
+    def __init__(self, device: str | None = None):
+        self.device = device
+        self._pipes: dict = {}
+
+    def generate(self, prompt: str, out_path: str | Path, model: str = "sdxl", seed: int = 0,
+                 negative_prompt: str | None = None, steps: int | None = None,
+                 guidance: float | None = None) -> float:
+        import torch
+
+        cfg = MODELS[model]
+        if model not in self._pipes:
+            self._pipes[model] = load_model_pipeline(cfg["hf_id"], self.device)
+        pipe, device = self._pipes[model]
+        gen = torch.Generator(device=device).manual_seed(int(seed))
+        t0 = time.time()
+        img = pipe(prompt=prompt, negative_prompt=negative_prompt or None, generator=gen,
+                   num_inference_steps=int(steps or cfg["steps"]),
+                   guidance_scale=float(cfg["guidance"] if guidance is None else guidance)).images[0]
+        latency = round(time.time() - t0, 3)
+        Path(out_path).parent.mkdir(parents=True, exist_ok=True)
+        img.save(out_path)
+        return latency
+
+
+class MockGenerator:
+    """Offline stand-in: writes the prompt onto a plain canvas. For smoke tests and UI work only."""
+
+    def generate(self, prompt: str, out_path: str | Path, model: str = "sdxl", seed: int = 0,
+                 negative_prompt: str | None = None, steps: int | None = None,
+                 guidance: float | None = None) -> float:
+        import textwrap
+
+        from PIL import Image, ImageDraw
+
+        rng = (int(seed) * 2654435761) & 0xFFFFFF
+        img = Image.new("RGB", (512, 512), ((rng >> 16) % 128 + 100, (rng >> 8) % 128 + 100, rng % 128 + 100))
+        ImageDraw.Draw(img).multiline_text((16, 16), "\n".join(textwrap.wrap(prompt, 48)[:20]), fill=(20, 20, 20))
+        Path(out_path).parent.mkdir(parents=True, exist_ok=True)
+        img.save(out_path)
+        return 0.0

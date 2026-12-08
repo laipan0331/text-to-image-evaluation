@@ -7,3 +7,5 @@ numpy>=1.26.0
 scipy>=1.11.0
 scikit-learn>=1.4.2
 openai>=1.40.0
+# optional: chat front end (python -m t2i_eval app)
+# gradio>=4.40

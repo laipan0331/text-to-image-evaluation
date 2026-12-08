@@ -94,9 +94,9 @@ _BUILDERS = {"counting": _counting, "spatial": _spatial, "color_binding": _color
              "text_rendering": _text, "compound": _compound}
 
 
-def flatten_checklist(checklist: dict) -> list[dict]:
+def flatten_checklist(checklist: dict[str, Any]) -> list[dict[str, Any]]:
     """Turn the JSON checklist into atomic, individually verifiable elements."""
-    out: list[dict] = []
+    out: list[dict[str, Any]] = []
     for o in checklist.get("objects", []):
         n = o.get("count", 1)
         if n != 1:
@@ -112,6 +112,8 @@ def flatten_checklist(checklist: dict) -> list[dict]:
         out.append({"kind": "text", "text": f"the text '{t}' is rendered legibly and spelled correctly"})
     if checklist.get("style"):
         out.append({"kind": "style", "text": f"the image is in {checklist['style']}"})
+    for a in checklist.get("attributes", []):  # free-form constraints from chat, e.g. "the background is warm yellow"
+        out.append({"kind": "attribute", "text": a})
     for i, el in enumerate(out):
         el["id"] = i
     return out
@@ -148,3 +150,16 @@ def save_json(path: str | Path, rows: Iterable[dict[str, Any]]) -> None:
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(list(rows), indent=2, ensure_ascii=False), encoding="utf-8")
+
+
+def record_key(r: dict) -> tuple:
+    """Identity of a result record: (condition, model, prompt_id). Records without a condition are A."""
+    return (r.get("condition", "A"), r["model"], int(r["prompt_id"]))
+
+
+def upsert_records(existing: list[dict], new: list[dict]) -> list[dict]:
+    """Replace records with the same key, keep the rest, preserve order (stages never clobber each other)."""
+    by_key = {record_key(r): r for r in existing}
+    for r in new:
+        by_key[record_key(r)] = r
+    return sorted(by_key.values(), key=lambda r: (r.get("condition", "A"), r["model"], int(r["prompt_id"])))

@@ -6,12 +6,10 @@ PromptCraft loop; `process_judge_batch` enforces this.
 """
 from __future__ import annotations
 
-import base64
 import json
-import mimetypes
-import os
 import re
-from pathlib import Path
+
+from .llm import Usage, parse_json
 
 
 def build_judge_prompt(prompt: str, elements: list[dict]) -> str:
@@ -28,38 +26,31 @@ class OpenAIVisionJudge:
     """Judge backed by any OpenAI-compatible vision chat endpoint (reads OPENAI_API_KEY)."""
 
     def __init__(self, model: str, base_url: str | None = None):
-        from openai import OpenAI
+        from .llm import OpenAIChat
 
         self.name = model
-        self.client = OpenAI(base_url=base_url or os.environ.get("OPENAI_BASE_URL"))
+        self._chat = OpenAIChat(model, base_url)
+        self.usage = self._chat.usage
 
     def generate(self, prompt: str, image_path: str) -> str:
-        mime = mimetypes.guess_type(image_path)[0] or "image/png"
-        b64 = base64.b64encode(Path(image_path).read_bytes()).decode()
-        resp = self.client.chat.completions.create(
-            model=self.name, temperature=0,
-            messages=[{"role": "user", "content": [
-                {"type": "text", "text": prompt},
-                {"type": "image_url", "image_url": {"url": f"data:{mime};base64,{b64}"}}]}])
-        return resp.choices[0].message.content
-
-
-def _parse_json(text: str) -> dict:
-    m = re.search(r"\{.*\}", text, re.S)
-    return json.loads(m.group(0) if m else text)
+        return self._chat.complete(prompt, image_path=image_path)
 
 
 class MockJudge:
     """Deterministic fake judge for smoke-testing the pipeline offline.
 
-    Its scores are meaningless: never use them for results. Records are tagged judge_name='mock'.
+    Its scores are meaningless: never use them for results. Records are tagged with its name
+    ('mock' by default; the offline agent loop uses 'mock-loop' so judge separation still holds).
     """
 
-    name = "mock"
+    def __init__(self, name: str = "mock"):
+        self.name = name
+        self.usage = Usage()
 
     def generate(self, prompt: str, image_path: str) -> str:
+        self.usage.calls += 1
         ids = [int(x) for x in re.findall(r"^(\d+)\. ", prompt, re.M)]
-        h = sum(map(ord, image_path))
+        h = sum(map(ord, image_path + self.name))
         verdicts = [{"id": i, "satisfied": (h + i) % 3 != 0, "reason": "mock"} for i in ids]
         return json.dumps({"verdicts": verdicts, "overall_quality": 1 + h % 5})
 
@@ -68,7 +59,7 @@ def judge_record(record: dict, client) -> dict:
     name = getattr(client, "name", "unknown")
     try:
         raw = client.generate(build_judge_prompt(record["prompt"], record["elements"]), record["image_path"])
-        parsed = _parse_json(raw)
+        parsed = parse_json(raw)
         parsed.get("verdicts", [])
     except Exception as exc:  # malformed JSON / API error: record it, never invent scores
         return {"verdicts": [], "element_pass_rate": None, "all_pass": None,
@@ -87,11 +78,23 @@ def judge_record(record: dict, client) -> dict:
             "element_pass_rate": sum(v["satisfied"] for v in verdicts) / n,
             "all_pass": all(v["satisfied"] for v in verdicts),
             "judge_overall_quality": parsed.get("overall_quality"),
-            "judge_name": getattr(client, "name", "unknown")}
+            "judge_name": name}
 
 
-def process_judge_batch(records: list[dict], client, loop_judge_name: str | None = None) -> list[dict]:
-    if loop_judge_name and getattr(client, "name", None) == loop_judge_name:
-        raise ValueError("Evaluation judge must differ from the in-loop judge "
-                         f"(both are '{loop_judge_name}').")
-    return [{**r, **judge_record(r, client)} for r in records]
+def process_judge_batch(records: list[dict], client, loop_judge_name: str | None = None,
+                        skip_done: bool = False) -> list[dict]:
+    """Score every record with the evaluation judge.
+
+    Raises if the evaluation judge equals the in-loop judge, given either explicitly or
+    recorded on an agent record (`loop_judge_name`). With `skip_done`, records already
+    scored by this judge without error are kept as they are (resume).
+    """
+    name = getattr(client, "name", None)
+    used_in_loop = {loop_judge_name} | {r.get("loop_judge_name") for r in records}
+    if name in used_in_loop - {None}:
+        raise ValueError(f"Evaluation judge must differ from the in-loop judge (both are '{name}').")
+    out = []
+    for r in records:
+        done = r.get("judge_name") == name and not r.get("judge_error") and r.get("verdicts")
+        out.append(r if skip_done and done else {**r, **judge_record(r, client)})
+    return out
