@@ -1,22 +1,28 @@
-#!/usr/bin/env bash
-# SLURM job for the full Phase 2 run. Check partition / GPU names on your cluster with `sinfo`
-# and adjust the lines below. Submit from the repo root:
-#   sbatch scripts/phase2.sbatch                 # full run
-#   sbatch --export=ALL,LIMIT=5 scripts/phase2.sbatch   # pilot
+#!/bin/bash -l
+# SLURM job for the Phase 2 pipeline. Submit from the repo root after `sbatch scripts/setup_envs.sh`:
+#   sbatch --export=ALL,LIMIT=1,MODELS=sdxl-turbo scripts/phase2.sbatch   # smoke test, ~5 prompts
+#   sbatch --export=ALL,LIMIT=5 scripts/phase2.sbatch                     # pilot, 25 prompts
+#   sbatch scripts/phase2.sbatch                                          # full run
 # If the job hits its time limit, submit it again: every stage resumes.
+# Partition/GPU: check `sinfo` and your account; e.g. add  -p courses-gpu  or  --gres=gpu:a100:1.
 #SBATCH --job-name=promptcraft
 #SBATCH --partition=gpu
 #SBATCH --gres=gpu:1
-#SBATCH --constraint=a100
 #SBATCH --cpus-per-task=8
 #SBATCH --mem=64G
 #SBATCH --time=08:00:00
 #SBATCH --output=logs/phase2-%j.out
 
 set -euo pipefail
+cd "${SLURM_SUBMIT_DIR:-.}"
 mkdir -p logs
-# module load cuda/12.1          # if your cluster uses environment modules
-# source ~/envs/promptcraft/bin/activate
-export HF_HOME=${HF_HOME:-$HOME/scratch/hf}   # model downloads (~40 GB); keep them off the home quota
-nvidia-smi
+nvidia-smi --query-gpu=name,memory.total --format=csv
+mem=$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits | head -1)
+if (( mem < 38000 )); then
+  echo "This GPU has ${mem} MiB. The default setup needs >= 40 GB (vLLM 7B + two SDXL pipelines)." >&2
+  echo "Resubmit with a bigger GPU (e.g. --gres=gpu:a100:1), or with MODELS=sdxl-turbo GPU_UTIL=0.6" >&2
+  echo "AGENT_MODEL=Qwen/Qwen2.5-VL-7B-Instruct-AWQ JUDGE_MODEL=OpenGVLab/InternVL3-2B for a 24 GB card." >&2
+  [[ ${FORCE_SMALL_GPU:-0} == 1 ]] || exit 1
+fi
+source scripts/use_envs.sh
 bash scripts/run_phase2.sh

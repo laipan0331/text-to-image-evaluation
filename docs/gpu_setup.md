@@ -13,27 +13,30 @@ OpenAI-compatible API. Diffusers runs SDXL and SDXL-Turbo in the same job. No pa
 Using a different model family for the evaluation judge keeps the agent from being scored by
 the same model it optimized against. The code refuses to run if the two names are equal.
 
-## 1. Environments (once, on the login node)
+## 1. Environments (once, as a background job)
 
-vLLM pins its own torch version, so give it a separate environment:
+On Explorer the shared file systems (`/home`, `/scratch`) take ~0.1 s per small-file write, so
+installing torch + vLLM there takes hours. `scripts/setup_envs.sh` therefore builds both
+environments on a compute node's local `/tmp`, runs the tests, and saves them as one archive,
+`/scratch/$USER/envs.tar`. Every job then calls `source scripts/use_envs.sh`, which unpacks the
+archive onto that node's `/tmp` (1–2 min) and sets `PY` and `VLLM`. vLLM gets its own
+environment because it pins its own torch.
 
 ```bash
-python -m venv ~/envs/promptcraft && source ~/envs/promptcraft/bin/activate
-pip install -e ".[app,test]"            # torch with CUDA: follow pytorch.org for your CUDA version
-python -m pytest tests                   # offline tests, no GPU needed
-
-python -m venv ~/envs/vllm && ~/envs/vllm/bin/pip install vllm
-export VLLM=~/envs/vllm/bin/vllm         # used by scripts/serve_vllm.sh
-export HF_HOME=~/scratch/hf              # ~40 GB of model weights
+cd /scratch/$USER/text-to-image-evaluation
+sbatch scripts/setup_envs.sh            # ~20-30 min; the browser can be closed
+tail -f setup-<jobid>.out               # ends with "SETUP OK"
 ```
 
-If compute nodes have no internet access, download the weights on the login node first:
-`huggingface-cli download <model>` for the four Hugging Face models above. For the LAION
-weights, download `sac+logos+ava1-l14-linearMSE.pth` and set `LAION_AESTHETIC_WEIGHTS=/path/to/it`.
+Model weights (~40 GB) go to `HF_HOME=/scratch/$USER/hf`: a few large files, which the shared
+file system handles well. If compute nodes have no internet access, download the weights on the
+login node first with `huggingface-cli download <model>` for the four Hugging Face models above.
+For the LAION weights, download `sac+logos+ava1-l14-linearMSE.pth` and set `LAION_AESTHETIC_WEIGHTS=/path/to/it`.
 
 ## 2. Pilot run, then the full run
 
 ```bash
+sbatch --export=ALL,LIMIT=1,MODELS=sdxl-turbo scripts/phase2.sbatch   # smoke test, 5 prompts
 sbatch --export=ALL,LIMIT=5 scripts/phase2.sbatch   # 25 prompts: check logs/phase2-*.out and outputs/
 sbatch scripts/phase2.sbatch                        # all 150 prompts x 2 models x 4 conditions
 ```
@@ -50,9 +53,9 @@ On a 24 GB card, run one model at a time (`MODELS=sdxl`) and use
 ## 3. Interactive chat (demo video, usability study)
 
 ```bash
-srun --partition=gpu --gres=gpu:1 --time=02:00:00 --pty bash
-source ~/envs/promptcraft/bin/activate
-scripts/demo_app.sh                 # vLLM agent server + Gradio on 0.0.0.0:7860
+srun --partition=gpu --gres=gpu:1 --mem=64G --time=02:00:00 --pty bash
+cd /scratch/$USER/text-to-image-evaluation
+scripts/demo_app.sh                 # unpacks envs, starts the vLLM agent server + Gradio on 0.0.0.0:7860
 # laptop:  ssh -L 7860:<gpu-node>:7860 <user>@<login-node>   then open http://localhost:7860
 # or:      SHARE=1 scripts/demo_app.sh   for a temporary public gradio.live link
 ```
