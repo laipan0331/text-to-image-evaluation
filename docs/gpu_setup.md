@@ -53,7 +53,7 @@ On a 24 GB card, run one model at a time (`MODELS=sdxl`) and use
 ## 3. Interactive chat (demo video, usability study)
 
 ```bash
-srun --partition=gpu --gres=gpu:1 --mem=64G --time=02:00:00 --pty bash
+srun -A info7375.202710 -p gpu --gres=gpu:a100:1 --mem=64G --time=02:00:00 --pty bash
 cd /scratch/$USER/text-to-image-evaluation
 scripts/demo_app.sh                 # unpacks envs, starts the vLLM agent server + Gradio on 0.0.0.0:7860
 # laptop:  ssh -L 7860:<gpu-node>:7860 <user>@<login-node>   then open http://localhost:7860

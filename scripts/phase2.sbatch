@@ -4,10 +4,12 @@
 #   sbatch --export=ALL,LIMIT=5 scripts/phase2.sbatch                     # pilot, 25 prompts
 #   sbatch scripts/phase2.sbatch                                          # full run
 # If the job hits its time limit, submit it again: every stage resumes.
-# Partition/GPU: check `sinfo` and your account; e.g. add  -p courses-gpu  or  --gres=gpu:a100:1.
+# Explorer: course account, A100 (40/80 GB) in the 8-hour `gpu` partition. V100s (32 GB, no bf16) are too small.
+# Override on the command line if needed, e.g.  sbatch --gres=gpu:h200:1 scripts/phase2.sbatch
 #SBATCH --job-name=promptcraft
+#SBATCH --account=info7375.202710
 #SBATCH --partition=gpu
-#SBATCH --gres=gpu:1
+#SBATCH --gres=gpu:a100:1
 #SBATCH --cpus-per-task=8
 #SBATCH --mem=64G
 #SBATCH --time=08:00:00

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run the PromptCraft chat app on a GPU node (for the demo video and the usability study).
-# Get a node first:  srun -p gpu --gres=gpu:1 --mem=64G --time=02:00:00 --pty bash
+# Get a node first:  srun -A info7375.202710 -p gpu --gres=gpu:a100:1 --mem=64G --time=02:00:00 --pty bash
 # Starts the agent vLLM server, then Gradio on 0.0.0.0:${PORT:-7860}. From your laptop:
 #   ssh -L 7860:<gpu-node>:7860 <user>@<login-node>     then open http://localhost:7860
 # or set SHARE=1 for a temporary public gradio.live link.
