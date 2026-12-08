@@ -27,7 +27,9 @@ step "1/4 vLLM environment"
 python3 -m venv "$LOCAL/envs/vllm"
 "$LOCAL/envs/vllm/bin/pip" install -q -U pip
 "$LOCAL/envs/vllm/bin/pip" install -q vllm
-"$LOCAL/envs/vllm/bin/vllm" --version
+# read the version from package metadata: `vllm --version` probes for a GPU and fails on CPU nodes
+"$LOCAL/envs/vllm/bin/python" -c "import importlib.metadata as m; print('vllm', m.version('vllm'))"
+test -x "$LOCAL/envs/vllm/bin/vllm"
 
 step "2/4 PromptCraft environment"
 python3 -m venv "$LOCAL/envs/promptcraft"
