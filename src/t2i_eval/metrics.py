@@ -24,6 +24,14 @@ LAION_WEIGHTS_URL = ("https://github.com/christophschuhmann/improved-aesthetic-p
 AESTHETIC_SCORERS = ("laion", "heuristic")
 
 
+def _embeds(out):
+    """transformers < 5 returns the projected embedding tensor; >= 5 returns a ModelOutput whose
+    pooler_output holds it."""
+    import torch
+
+    return out if isinstance(out, torch.Tensor) else out.pooler_output
+
+
 def _device() -> str:
     import torch
 
@@ -46,8 +54,9 @@ def compute_clip_score(prompt: str, image_path: str | Path) -> float:
     inputs = processor(text=[prompt], images=image, return_tensors="pt", padding=True, truncation=True)
     inputs = {k: v.to(model.device) for k, v in inputs.items()}
     with torch.no_grad():
-        img = model.get_image_features(pixel_values=inputs["pixel_values"])
-        txt = model.get_text_features(input_ids=inputs["input_ids"], attention_mask=inputs["attention_mask"])
+        img = _embeds(model.get_image_features(pixel_values=inputs["pixel_values"]))
+        txt = _embeds(model.get_text_features(input_ids=inputs["input_ids"],
+                                              attention_mask=inputs["attention_mask"]))
     cos = torch.nn.functional.cosine_similarity(img, txt).item()
     return float(2.5 * max(cos, 0.0))
 
@@ -102,7 +111,7 @@ def laion_aesthetic_score(image_path: str | Path) -> float:
     clip, processor, mlp = _load_laion()
     pixels = processor(images=Image.open(image_path).convert("RGB"), return_tensors="pt")["pixel_values"]
     with torch.no_grad():
-        emb = clip.get_image_features(pixel_values=pixels.to(clip.device))
+        emb = _embeds(clip.get_image_features(pixel_values=pixels.to(clip.device)))
         emb = emb / emb.norm(dim=-1, keepdim=True)
         return float(mlp(emb.float()).item())
 

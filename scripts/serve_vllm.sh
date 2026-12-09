@@ -25,10 +25,13 @@ mkdir -p "$LOG_DIR"
 wait_healthy() {  # port, pidfile
   for _ in $(seq 1 180); do
     if curl -sf "http://127.0.0.1:$1/health" >/dev/null; then return 0; fi
-    if ! kill -0 "$(cat "$2")" 2>/dev/null; then echo "vLLM exited; see ${2%.pid}.log" >&2; return 1; fi
+    if ! kill -0 "$(cat "$2")" 2>/dev/null; then
+      echo "vLLM exited; last lines of ${2%.pid}.log:" >&2; tail -40 "${2%.pid}.log" >&2; return 1
+    fi
     sleep 5
   done
-  echo "vLLM on :$1 did not become healthy in 15 min" >&2; return 1
+  echo "vLLM on :$1 did not become healthy in 15 min; last lines of ${2%.pid}.log:" >&2
+  tail -40 "${2%.pid}.log" >&2; return 1
 }
 
 start() {  # role, hf model, served name, port, extra args...
