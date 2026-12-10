@@ -17,6 +17,9 @@ AGENT_PORT=${AGENT_PORT:-8001}
 JUDGE_PORT=${JUDGE_PORT:-8002}
 # Share of GPU memory vLLM may take. SDXL + SDXL-Turbo in fp16 need ~14 GB next to it.
 GPU_UTIL=${GPU_UTIL:-0.55}
+AGENT_GPU_UTIL=${AGENT_GPU_UTIL:-$GPU_UTIL}   # agent shares the GPU with the SDXL pipelines
+JUDGE_GPU_UTIL=${JUDGE_GPU_UTIL:-$GPU_UTIL}   # the judge stages run alone on the GPU
+VLLM_DTYPE=${VLLM_DTYPE:-auto}               # 'half' on V100/P100 (no bf16)
 MAX_LEN=${MAX_LEN:-8192}
 # One image per request and no video. Disabling video also skips vLLM 0.11's dummy-video profiling,
 # which crashes with recent Pillow ("Cannot handle this data type: (1, 1, 3), <i8").
@@ -38,12 +41,12 @@ wait_healthy() {  # port, pidfile
   tail -40 "${2%.pid}.log" >&2; return 1
 }
 
-start() {  # role, hf model, served name, port, extra args...
-  local role=$1 model=$2 name=$3 port=$4; shift 4
+start() {  # role, hf model, served name, port, gpu share, extra args...
+  local role=$1 model=$2 name=$3 port=$4 UTIL=$5; shift 5
   local pidf="$LOG_DIR/vllm-$role.pid"
   if [[ -f $pidf ]] && kill -0 "$(cat "$pidf")" 2>/dev/null; then echo "$role server already running"; return 0; fi
   nohup "$VLLM" serve "$model" --served-model-name "$name" --port "$port" \
-    --gpu-memory-utilization "$GPU_UTIL" --max-model-len "$MAX_LEN" --limit-mm-per-prompt "$MM_LIMIT" "$@" \
+    --gpu-memory-utilization "$UTIL" --dtype "$VLLM_DTYPE" --max-model-len "$MAX_LEN" --limit-mm-per-prompt "$MM_LIMIT" "$@" \
     >"$LOG_DIR/vllm-$role.log" 2>&1 &
   echo $! >"$pidf"
   echo "starting $role server ($model as '$name') on :$port ..."
@@ -64,8 +67,8 @@ stop() {
 }
 
 case "${1:-}" in
-  agent) start agent "$AGENT_MODEL" "$AGENT_NAME" "$AGENT_PORT" ;;
-  judge) start judge "$JUDGE_MODEL" "$JUDGE_NAME" "$JUDGE_PORT" --trust-remote-code ;;
+  agent) start agent "$AGENT_MODEL" "$AGENT_NAME" "$AGENT_PORT" "$AGENT_GPU_UTIL" ;;
+  judge) start judge "$JUDGE_MODEL" "$JUDGE_NAME" "$JUDGE_PORT" "$JUDGE_GPU_UTIL" --trust-remote-code ;;
   stop)  stop ;;
   *) echo "usage: $0 agent|judge|stop" >&2; exit 2 ;;
 esac

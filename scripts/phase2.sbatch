@@ -20,11 +20,16 @@ cd "${SLURM_SUBMIT_DIR:-.}"
 mkdir -p logs
 nvidia-smi --query-gpu=name,memory.total --format=csv
 mem=$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits | head -1)
-if (( mem < 38000 )); then
+if (( mem < ${MIN_GPU_MB:-38000} )); then   # the V100 profile sets MIN_GPU_MB=30000
   echo "This GPU has ${mem} MiB. The default setup needs >= 40 GB (vLLM 7B + two SDXL pipelines)." >&2
   echo "Resubmit with a bigger GPU (e.g. --gres=gpu:a100:1), or with MODELS=sdxl-turbo GPU_UTIL=0.6" >&2
   echo "AGENT_MODEL=Qwen/Qwen2.5-VL-7B-Instruct-AWQ JUDGE_MODEL=OpenGVLab/InternVL3-2B for a 24 GB card." >&2
   [[ ${FORCE_SMALL_GPU:-0} == 1 ]] || exit 1
 fi
 source scripts/use_envs.sh
+if [[ ${PROFILE:-} == v100 ]]; then   # 32 GB, no bf16: smaller agent, fp16, per-stage GPU shares
+  export AGENT_MODEL=${AGENT_MODEL:-Qwen/Qwen2.5-VL-3B-Instruct} AGENT_NAME=${AGENT_NAME:-qwen2.5-vl-3b}
+  export VLLM_DTYPE=half AGENT_GPU_UTIL=${AGENT_GPU_UTIL:-0.4} JUDGE_GPU_UTIL=${JUDGE_GPU_UTIL:-0.85}
+  echo "V100 profile: agent $AGENT_MODEL, fp16, agent share $AGENT_GPU_UTIL, judge share $JUDGE_GPU_UTIL"
+fi
 bash scripts/run_phase2.sh
