@@ -30,7 +30,7 @@ mkdir -p "$LOG_DIR"
 
 wait_healthy() {  # port, pidfile
   for _ in $(seq 1 180); do
-    if curl -sf "http://127.0.0.1:$1/health" >/dev/null; then return 0; fi
+    if curl -sf --noproxy "*" "http://127.0.0.1:$1/health" >/dev/null; then return 0; fi
     if ! kill -0 "$(cat "$2")" 2>/dev/null; then
       echo "vLLM exited. Errors in ${2%.pid}.log:" >&2
       grep -E "Error|Exception" "${2%.pid}.log" | grep -v 'File "' | head -15 >&2; return 1

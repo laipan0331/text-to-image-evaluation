@@ -16,4 +16,7 @@ export PY=$LOCAL/envs/promptcraft/bin/python
 export VLLM=$LOCAL/envs/vllm/bin/vllm
 export HF_HOME=${HF_HOME:-/scratch/$USER/hf}
 export PYTHONDONTWRITEBYTECODE=1
+# compute nodes use an HTTP proxy; local vLLM servers must be reached directly (curl and httpx both
+# honor these variables, and the proxy answers 503 for 127.0.0.1)
+export no_proxy="127.0.0.1,localhost${no_proxy:+,$no_proxy}" NO_PROXY="127.0.0.1,localhost${NO_PROXY:+,$NO_PROXY}"
 echo "PY=$PY  VLLM=$VLLM  HF_HOME=$HF_HOME"

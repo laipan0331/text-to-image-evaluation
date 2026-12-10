@@ -91,7 +91,13 @@ class OpenAIChat:
         self.max_tokens = max_tokens
         base_url = base_url or os.environ.get("OPENAI_BASE_URL") or None
         api_key = os.environ.get("OPENAI_API_KEY") or ("EMPTY" if base_url else None)
-        self.client = OpenAI(base_url=base_url, api_key=api_key, timeout=timeout, max_retries=3)
+        kwargs = {}
+        if base_url and any(h in base_url for h in ("://127.0.0.1", "://localhost")):
+            # a self-hosted server on this node: never route through an HTTP proxy (cluster nodes set one)
+            from openai import DefaultHttpxClient
+
+            kwargs["http_client"] = DefaultHttpxClient(trust_env=False, timeout=timeout)
+        self.client = OpenAI(base_url=base_url, api_key=api_key, timeout=timeout, max_retries=3, **kwargs)
         self.usage = Usage()
 
     def complete(self, user: str, system: str | None = None, image_path: str | None = None) -> str:
