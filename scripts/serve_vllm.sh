@@ -18,6 +18,9 @@ JUDGE_PORT=${JUDGE_PORT:-8002}
 # Share of GPU memory vLLM may take. SDXL + SDXL-Turbo in fp16 need ~14 GB next to it.
 GPU_UTIL=${GPU_UTIL:-0.55}
 MAX_LEN=${MAX_LEN:-8192}
+# One image per request and no video. Disabling video also skips vLLM 0.11's dummy-video profiling,
+# which crashes with recent Pillow ("Cannot handle this data type: (1, 1, 3), <i8").
+MM_LIMIT=${MM_LIMIT:-'{"image": 1, "video": 0}'}
 VLLM=${VLLM:-vllm}            # e.g. VLLM=~/envs/vllm/bin/vllm when vLLM lives in its own env
 LOG_DIR=${LOG_DIR:-logs}
 mkdir -p "$LOG_DIR"
@@ -26,7 +29,8 @@ wait_healthy() {  # port, pidfile
   for _ in $(seq 1 180); do
     if curl -sf "http://127.0.0.1:$1/health" >/dev/null; then return 0; fi
     if ! kill -0 "$(cat "$2")" 2>/dev/null; then
-      echo "vLLM exited; last lines of ${2%.pid}.log:" >&2; tail -40 "${2%.pid}.log" >&2; return 1
+      echo "vLLM exited. Errors in ${2%.pid}.log:" >&2
+      grep -E "Error|Exception" "${2%.pid}.log" | grep -v 'File "' | head -15 >&2; return 1
     fi
     sleep 5
   done
@@ -39,7 +43,7 @@ start() {  # role, hf model, served name, port, extra args...
   local pidf="$LOG_DIR/vllm-$role.pid"
   if [[ -f $pidf ]] && kill -0 "$(cat "$pidf")" 2>/dev/null; then echo "$role server already running"; return 0; fi
   nohup "$VLLM" serve "$model" --served-model-name "$name" --port "$port" \
-    --gpu-memory-utilization "$GPU_UTIL" --max-model-len "$MAX_LEN" "$@" \
+    --gpu-memory-utilization "$GPU_UTIL" --max-model-len "$MAX_LEN" --limit-mm-per-prompt "$MM_LIMIT" "$@" \
     >"$LOG_DIR/vllm-$role.log" 2>&1 &
   echo $! >"$pidf"
   echo "starting $role server ($model as '$name') on :$port ..."
