@@ -19,4 +19,10 @@ export PYTHONDONTWRITEBYTECODE=1
 # compute nodes use an HTTP proxy; local vLLM servers must be reached directly (curl and httpx both
 # honor these variables, and the proxy answers 503 for 127.0.0.1)
 export no_proxy="127.0.0.1,localhost${no_proxy:+,$no_proxy}" NO_PROXY="127.0.0.1,localhost${NO_PROXY:+,$NO_PROXY}"
-echo "PY=$PY  VLLM=$VLLM  HF_HOME=$HF_HOME"
+# Several jobs can share one node (e.g. 4 V100s on d1004), so every job gets its own vLLM ports and
+# its own pid/log directory, derived from the job id. Fixed ports let jobs talk to (and stop) each
+# other's servers.
+export AGENT_PORT=${AGENT_PORT:-$(( 20000 + (${SLURM_JOB_ID:-0} % 20000) * 2 ))}
+export JUDGE_PORT=${JUDGE_PORT:-$(( AGENT_PORT + 1 ))}
+export LOG_DIR=${LOG_DIR:-logs/vllm-${SLURM_JOB_ID:-local}}
+echo "PY=$PY  VLLM=$VLLM  HF_HOME=$HF_HOME  ports=$AGENT_PORT/$JUDGE_PORT  vLLM logs=$LOG_DIR"

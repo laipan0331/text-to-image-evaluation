@@ -27,7 +27,8 @@ from pathlib import Path
 
 from .dataset import build_prompt_bank, load_json, record_key, save_json, upsert_records
 
-STAGES = ["bank", "generate", "agent-run", "metrics", "judge", "kb-build", "human-export", "analyze", "chat", "app"]
+STAGES = ["bank", "generate", "agent-run", "metrics", "judge", "kb-build", "human-export", "analyze", "chat", "app",
+          "reset"]
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -171,6 +172,16 @@ def main(argv=None):
         return
 
     records = load_records()
+
+    if a.stage == "reset":  # drop the agent conditions' records (e.g. after an infrastructure fault) to rerun them
+        keep = [r for r in records if r.get("condition", "A") not in a.conditions]
+        save_json(records_path, keep)
+        kb = out / "kb" / "failure_cases.json"
+        if kb.exists():
+            kb.unlink()
+        print(f"Removed {len(records) - len(keep)} records of conditions {' '.join(a.conditions)}; "
+              f"kept {len(keep)}. Cleared the failure-case library.")
+        return
 
     if a.stage == "metrics":
         from .metrics import compute_metrics_for_records

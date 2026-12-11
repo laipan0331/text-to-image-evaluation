@@ -28,9 +28,10 @@ VLLM=${VLLM:-vllm}            # e.g. VLLM=~/envs/vllm/bin/vllm when vLLM lives i
 LOG_DIR=${LOG_DIR:-logs}
 mkdir -p "$LOG_DIR"
 
-wait_healthy() {  # port, pidfile
+wait_healthy() {  # port, pidfile, served name
   for _ in $(seq 1 180); do
-    if curl -sf --noproxy "*" "http://127.0.0.1:$1/health" >/dev/null; then return 0; fi
+    # healthy AND serving our model: a server of another job on the same port must not count
+    if curl -sf --noproxy "*" "http://127.0.0.1:$1/v1/models" 2>/dev/null | grep -q "\"$3\""; then return 0; fi
     if ! kill -0 "$(cat "$2")" 2>/dev/null; then
       echo "vLLM exited. Errors in ${2%.pid}.log:" >&2
       grep -E "Error|Exception" "${2%.pid}.log" | grep -v 'File "' | head -15 >&2; return 1
@@ -50,7 +51,7 @@ start() {  # role, hf model, served name, port, gpu share, extra args...
     >"$LOG_DIR/vllm-$role.log" 2>&1 &
   echo $! >"$pidf"
   echo "starting $role server ($model as '$name') on :$port ..."
-  wait_healthy "$port" "$pidf"
+  wait_healthy "$port" "$pidf" "$name"
   echo "$role server ready: http://127.0.0.1:$port/v1"
 }
 

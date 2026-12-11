@@ -39,6 +39,25 @@ def usage_of(obj) -> dict:
     return u.snapshot() if u is not None else Usage().snapshot()
 
 
+class EndpointError(RuntimeError):
+    """The LLM/judge server is unreachable, or serves a different model: an infrastructure fault.
+
+    Unlike a malformed reply, this must stop the run instead of being recorded as a failed round,
+    otherwise a broken server silently turns the agent into its template fallback.
+    """
+
+
+def raise_if_endpoint_error(exc: BaseException) -> None:
+    try:
+        import openai
+    except ImportError:  # pragma: no cover
+        return
+    fatal = (openai.APIConnectionError, openai.NotFoundError, openai.AuthenticationError,
+             openai.PermissionDeniedError)
+    if isinstance(exc, fatal) or (isinstance(exc, openai.APIStatusError) and exc.status_code >= 500):
+        raise EndpointError(f"{type(exc).__name__}: {exc}") from exc
+
+
 def parse_json(text: str) -> dict:
     """Extract the first JSON object from a model reply (tolerates prose and code fences)."""
     m = re.search(r"\{.*\}", text, re.S)

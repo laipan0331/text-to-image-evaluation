@@ -78,3 +78,59 @@ def test_streaming_reports_errors_instead_of_raising():
 
     (kind, exc), = list(run_streaming(boom))
     assert kind == "error" and "server down" in str(exc)
+
+
+def _api_connection_error():
+    import httpx
+    import openai
+
+    return openai.APIConnectionError(request=httpx.Request("POST", "http://127.0.0.1:1/v1/chat/completions"))
+
+
+def test_dead_endpoint_stops_the_agent_but_bad_json_falls_back(tmp_path):
+    from t2i_eval.llm import EndpointError
+
+    class Dead:
+        def compose(self, *a, **k):
+            raise _api_connection_error()
+
+    class BadJson:
+        def compose(self, *a, **k):
+            raise ValueError("not json")
+
+    cl = RuleParser().parse([COVER])
+    agent = PromptCraftAgent(Dead(), MockGenerator(), judge=MockJudge("mock-loop"), config=AgentConfig(explain=False))
+    with pytest.raises(EndpointError):
+        agent.run(COVER, cl, 1, tmp_path, "dead")
+    agent = PromptCraftAgent(BadJson(), MockGenerator(), judge=MockJudge("mock-loop"),
+                             config=AgentConfig(max_rounds=1, explain=False))
+    res = agent.run(COVER, cl, 1, tmp_path, "json")
+    assert res["rounds"][0]["composer_error"].startswith("ValueError")
+
+
+def test_dead_endpoint_stops_the_judge(tmp_path):
+    from t2i_eval.judge import judge_record
+    from t2i_eval.llm import EndpointError
+
+    class DeadJudge:
+        name = "dead"
+
+        def generate(self, prompt, image_path):
+            raise _api_connection_error()
+
+    with pytest.raises(EndpointError):
+        judge_record({"prompt": "x", "elements": [], "image_path": "x.png"}, DeadJudge())
+
+
+def test_reset_drops_agent_conditions(tmp_path):
+    import json as _json
+
+    from t2i_eval.run_eval import main
+
+    recs = [{"condition": c, "model": "sdxl", "prompt_id": 1} for c in "ABCD"]
+    (tmp_path / "records.json").write_text(_json.dumps(recs))
+    (tmp_path / "kb").mkdir()
+    (tmp_path / "kb" / "failure_cases.json").write_text("[]")
+    main(["reset", "--output-dir", str(tmp_path), "--conditions", "B", "C", "D"])
+    assert [r["condition"] for r in _json.loads((tmp_path / "records.json").read_text())] == ["A"]
+    assert not (tmp_path / "kb" / "failure_cases.json").exists()

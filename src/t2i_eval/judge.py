@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 import re
 
-from .llm import Usage, parse_json
+from .llm import Usage, parse_json, raise_if_endpoint_error
 
 
 def build_judge_prompt(prompt: str, elements: list[dict]) -> str:
@@ -61,7 +61,8 @@ def judge_record(record: dict, client) -> dict:
         raw = client.generate(build_judge_prompt(record["prompt"], record["elements"]), record["image_path"])
         parsed = parse_json(raw)
         parsed.get("verdicts", [])
-    except Exception as exc:  # malformed JSON / API error: record it, never invent scores
+    except Exception as exc:  # malformed JSON: record it, never invent scores; a dead server stops the run
+        raise_if_endpoint_error(exc)
         return {"verdicts": [], "element_pass_rate": None, "all_pass": None,
                 "judge_overall_quality": None, "judge_name": name,
                 "judge_error": f"{type(exc).__name__}: {exc}"}

@@ -21,7 +21,7 @@ from pathlib import Path
 
 from .dataset import flatten_checklist
 from .judge import judge_record
-from .llm import usage_delta, usage_of
+from .llm import raise_if_endpoint_error, usage_delta, usage_of
 
 TURN_SEP = " Then: "  # joins a chat's user turns into one request for the judge
 NUM_WORDS = {2: "two", 3: "three", 4: "four", 5: "five", 6: "six", 7: "seven", 8: "eight", 9: "nine", 10: "ten"}
@@ -272,7 +272,8 @@ class PromptCraftAgent:
                 if not str(action.get("prompt") or "").strip():
                     raise ValueError("composer returned no prompt")
                 composer_error = None
-            except Exception as exc:  # bad JSON / API error: fall back, but record it
+            except Exception as exc:  # bad JSON: fall back, but record it; a dead server stops the run
+                raise_if_endpoint_error(exc)
                 action = self.fallback.compose(request, checklist, elements, cfg.model, context, rounds, base_prompt)
                 composer_error = f"{type(exc).__name__}: {exc}"
             if action.get("change_seed") and rounds:
