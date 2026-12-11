@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .dataset import flatten_checklist
+from .generation import clamp_params
 from .judge import judge_record
 from .llm import raise_if_endpoint_error, usage_delta, usage_of
 
@@ -234,6 +235,7 @@ class AgentConfig:
     max_rounds: int = 4
     patience: int = 2
     use_rag: bool = True
+    clamp_params: bool = True  # tool-side guardrail on steps / CFG / negative prompt (see generation.clamp_params)
     loop_metrics: bool = False  # CLIPScore + aesthetic per round (slower; CLIP is the tie-breaker)
     explain: bool = True
     retrieval_k: dict = field(default_factory=dict)
@@ -279,9 +281,14 @@ class PromptCraftAgent:
             if action.get("change_seed") and rounds:
                 cur_seed += 1000
             path = Path(out_dir) / f"{run_id}_r{k}.png"
+            requested = {"steps": action.get("steps"), "guidance": action.get("guidance"),
+                         "negative_prompt": str(action.get("negative_prompt") or "")}
+            applied = (clamp_params(cfg.model, **requested) if cfg.clamp_params
+                       else {**requested, "clamped": False})
             rnd = {"round": k, "thought": action.get("thought", ""), "prompt": str(action["prompt"]),
-                   "negative_prompt": str(action.get("negative_prompt") or ""),
-                   "steps": action.get("steps"), "guidance": action.get("guidance"), "seed": cur_seed,
+                   "negative_prompt": applied["negative_prompt"],
+                   "steps": applied["steps"], "guidance": applied["guidance"], "seed": cur_seed,
+                   "requested": requested, "params_clamped": applied["clamped"],
                    "model": cfg.model, "image_path": str(path), "retrieved": context,
                    "composer_error": composer_error}
             rnd["gen_latency_s"] = self.generator.generate(

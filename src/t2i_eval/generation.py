@@ -5,9 +5,35 @@ import time
 from pathlib import Path
 
 MODELS = {
-    "sdxl": {"hf_id": "stabilityai/stable-diffusion-xl-base-1.0", "steps": 30, "guidance": 7.0},
-    "sdxl-turbo": {"hf_id": "stabilityai/sdxl-turbo", "steps": 4, "guidance": 0.0},
+    "sdxl": {"hf_id": "stabilityai/stable-diffusion-xl-base-1.0", "steps": 30, "guidance": 7.0,
+             "steps_range": (20, 50), "guidance_range": (3.0, 9.0), "negative_prompt": True},
+    # Turbo is distilled for 1-4 steps without classifier-free guidance; a negative prompt does nothing at CFG 0
+    "sdxl-turbo": {"hf_id": "stabilityai/sdxl-turbo", "steps": 4, "guidance": 0.0,
+                   "steps_range": (1, 4), "guidance_range": (0.0, 0.0), "negative_prompt": False},
 }
+
+
+def clamp_params(model: str, steps, guidance, negative_prompt: str = "") -> dict:
+    """Tool-side guardrail: keep the agent's requested sampler settings inside the model's valid range.
+
+    `None` means the model default. Returns the applied values and whether anything was changed.
+    """
+    cfg = MODELS[model]
+
+    def clip(v, lo, hi, cast):
+        if v is None:
+            return None
+        try:
+            return cast(min(max(cast(v), lo), hi))
+        except (TypeError, ValueError):
+            return None
+
+    out = {"steps": clip(steps, *cfg["steps_range"], int),
+           "guidance": clip(guidance, *cfg["guidance_range"], float),
+           "negative_prompt": negative_prompt if cfg["negative_prompt"] else ""}
+    out["clamped"] = (out["steps"] != steps or out["guidance"] != guidance
+                      or out["negative_prompt"] != negative_prompt)
+    return out
 
 
 def load_model_pipeline(hf_id: str, device: str | None = None):

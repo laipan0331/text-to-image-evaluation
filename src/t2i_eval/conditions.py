@@ -33,7 +33,7 @@ def build_agent(condition: str, model: str, *, llm_model: str | None = None, loo
                 mock: bool = False, generator=None, guides=DEFAULT_GUIDES, profile_path=None, failures_path=None,
                 log_path=None, max_rounds: int = 4, patience: int = 2, loop_metrics: bool = False,
                 explain: bool = False, llm_base_url: str | None = None,
-                loop_judge_base_url: str | None = None) -> PromptCraftAgent:
+                loop_judge_base_url: str | None = None, clamp_params: bool = True) -> PromptCraftAgent:
     """Wire up one condition. `mock=True` uses only offline stand-ins (pipeline smoke test).
 
     Pass a shared `generator` when building several agents in one process (e.g. one per chat
@@ -64,7 +64,7 @@ def build_agent(condition: str, model: str, *, llm_model: str | None = None, loo
     composer = TemplateComposer() if mock else LLMComposer(llm)
     explainer = (TemplateExplainer() if mock else LLMExplainer(_chat(loop_judge_model, loop_url))) if explain else None
     cfg = AgentConfig(model=model, max_rounds=max_rounds, patience=patience, use_rag=use_rag,
-                      loop_metrics=loop_metrics, explain=explain)
+                      loop_metrics=loop_metrics, explain=explain, clamp_params=clamp_params)
     return PromptCraftAgent(composer, generator, judge=judge, retriever=retriever, explainer=explainer,
                             config=cfg, log_store=LogStore(log_path),
                             capability_notes=profile_notes(profile_path, model) if use_rag else [])

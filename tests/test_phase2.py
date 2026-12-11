@@ -134,3 +134,36 @@ def test_reset_drops_agent_conditions(tmp_path):
     main(["reset", "--output-dir", str(tmp_path), "--conditions", "B", "C", "D"])
     assert [r["condition"] for r in _json.loads((tmp_path / "records.json").read_text())] == ["A"]
     assert not (tmp_path / "kb" / "failure_cases.json").exists()
+
+
+def test_clamp_params_keeps_sampler_settings_in_range():
+    from t2i_eval.generation import clamp_params
+
+    t = clamp_params("sdxl-turbo", 50, 10.0, "blurry")
+    assert (t["steps"], t["guidance"], t["negative_prompt"], t["clamped"]) == (4, 0.0, "", True)
+    s = clamp_params("sdxl", 30, 7.0, "blurry")
+    assert (s["steps"], s["guidance"], s["negative_prompt"], s["clamped"]) == (30, 7.0, "blurry", False)
+    assert clamp_params("sdxl", None, "high", "")["guidance"] is None  # unusable value -> model default
+    assert clamp_params("sdxl", 100, 12, "")["steps"] == 50
+
+
+def test_agent_applies_the_guardrail_and_logs_the_request(tmp_path):
+    class Greedy:
+        def compose(self, *a, **k):
+            return {"thought": "", "prompt": "a cat", "negative_prompt": "dog", "steps": 50, "guidance": 10}
+
+    seen = []
+
+    class Spy(MockGenerator):
+        def generate(self, prompt, out_path, **kw):
+            seen.append(kw)
+            return super().generate(prompt, out_path, **kw)
+
+    cl = RuleParser().parse([COVER])
+    for clamp, want in [(True, (4, 0.0, "")), (False, (50, 10, "dog"))]:
+        agent = PromptCraftAgent(Greedy(), Spy(), judge=MockJudge("mock-loop"),
+                                 config=AgentConfig(model="sdxl-turbo", max_rounds=1, explain=False,
+                                                    clamp_params=clamp))
+        rnd = agent.run(COVER, cl, 1, tmp_path, f"c{clamp}")["rounds"][0]
+        assert (seen[-1]["steps"], seen[-1]["guidance"], seen[-1]["negative_prompt"]) == want
+        assert rnd["requested"]["steps"] == 50 and rnd["params_clamped"] is clamp

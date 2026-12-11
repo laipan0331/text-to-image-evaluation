@@ -5,6 +5,8 @@
 #   LIMIT=5 scripts/run_phase2.sh      # pilot: 5 prompts per category (25 prompts)
 #   scripts/run_phase2.sh              # full bank: 150 prompts
 #   OUT=outputs_smoke LIMIT=1 MODELS=sdxl-turbo scripts/run_phase2.sh   # smoke test
+#   RERUN="C D" ARCHIVE=noclamp scripts/run_phase2.sh   # keep the old C/D results under *_noclamp, rerun them
+#   FROM=3 scripts/run_phase2.sh       # skip stages 1-2 (condition A is already generated and judged)
 #
 # Only one vLLM server runs at a time, so a single 40 GB GPU is enough:
 #   1. condition A images                          (diffusers)
@@ -31,15 +33,40 @@ SERVE=scripts/serve_vllm.sh
 trap '$SERVE stop' EXIT
 
 step() { echo; echo "=== $(date '+%H:%M:%S') $* ==="; }
+FROM=${FROM:-1}
 
+if [[ -n ${RERUN:-} ]]; then
+  step "0/6 archive and reset conditions $RERUN"
+  if [[ -n ${ARCHIVE:-} && ! -e $OUT/records_$ARCHIVE.json ]]; then  # once: a resumed job must not overwrite it
+    cp "$OUT/records.json" "$OUT/records_$ARCHIVE.json"
+    for c in $RERUN; do
+      if [[ -d $OUT/images/$c ]]; then
+        mkdir -p "$OUT/images_$ARCHIVE" && mv "$OUT/images/$c" "$OUT/images_$ARCHIVE/$c"
+      fi
+      for f in "$OUT"/logs/agent-"$c"-*.jsonl; do
+        if [[ -e $f ]]; then mv "$f" "${f%.jsonl}.$ARCHIVE.jsonl"; fi
+      done
+    done
+    $TE reset --conditions $RERUN
+  elif [[ -z ${ARCHIVE:-} ]]; then
+    $TE reset --conditions $RERUN
+  else
+    echo "$OUT/records_$ARCHIVE.json exists: already archived, resuming"
+  fi
+fi
+
+if (( FROM <= 1 )); then
 step "1/6 condition A images"
 $TE generate --models $MODELS $LIMIT_ARG
+fi
 
+if (( FROM <= 2 )); then
 step "2/6 evaluation judge on condition A + capability profile"
 $SERVE judge
 $TE judge --judge-model "$JUDGE_NAME" --loop-judge-model "$AGENT_NAME"
 $TE analyze
 $SERVE stop
+fi
 
 step "3/6 conditions B, C, D"
 $SERVE agent
