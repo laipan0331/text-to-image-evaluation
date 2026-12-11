@@ -5,13 +5,20 @@
 LOCAL=/tmp/$USER
 ARCHIVE=${ENV_ARCHIVE:-/scratch/$USER/envs.tar}
 # re-unpack when the node holds nothing, a partial copy, or another archive (A100 vs V100 builds)
+# Jobs that share a node share /tmp/$USER: hold a lock so a second job waits for an unpack in progress
+# instead of deleting it. (A node never runs jobs that need two different archives at once in practice;
+# if it did, the later job would wait for the lock and then replace the environment.)
+mkdir -p "$LOCAL"
+exec 9>"$LOCAL/.envs.lock"
+flock 9
 if [[ ! -x $LOCAL/envs/promptcraft/bin/python || ! -x $LOCAL/envs/vllm/bin/vllm
       || "$(cat "$LOCAL/envs/.archive" 2>/dev/null)" != "$(basename "$ARCHIVE")" ]]; then
-  [[ -f $ARCHIVE ]] || { echo "missing $ARCHIVE: run 'sbatch scripts/setup_envs.sh' first" >&2; return 1; }
+  [[ -f $ARCHIVE ]] || { flock -u 9; echo "missing $ARCHIVE: run 'sbatch scripts/setup_envs.sh' first" >&2; return 1; }
   echo "unpacking $ARCHIVE to $LOCAL ..."
-  rm -rf "$LOCAL/envs" && mkdir -p "$LOCAL" && tar -xf "$ARCHIVE" -C "$LOCAL"
+  rm -rf "$LOCAL/envs" && tar -xf "$ARCHIVE" -C "$LOCAL"
   basename "$ARCHIVE" > "$LOCAL/envs/.archive"
 fi
+flock -u 9
 export PY=$LOCAL/envs/promptcraft/bin/python
 export VLLM=$LOCAL/envs/vllm/bin/vllm
 export HF_HOME=${HF_HOME:-/scratch/$USER/hf}
