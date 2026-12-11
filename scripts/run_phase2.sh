@@ -35,7 +35,7 @@ trap '$SERVE stop' EXIT
 step() { echo; echo "=== $(date '+%H:%M:%S') $* ==="; }
 FROM=${FROM:-1}
 
-RERUN=${RERUN//+/ }   # "C+D" (sbatch --export cannot carry spaces) == "C D"
+RERUN=${RERUN:-}; RERUN=${RERUN//+/ }   # "C+D" (sbatch --export cannot carry spaces) == "C D"
 if [[ -n ${RERUN:-} ]]; then
   step "0/6 archive and reset conditions $RERUN"
   if [[ -n ${ARCHIVE:-} && ! -e $OUT/records_$ARCHIVE.json ]]; then  # once: a resumed job must not overwrite it
