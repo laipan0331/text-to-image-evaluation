@@ -5,7 +5,7 @@
 #   LIMIT=5 scripts/run_phase2.sh      # pilot: 5 prompts per category (25 prompts)
 #   scripts/run_phase2.sh              # full bank: 150 prompts
 #   OUT=outputs_smoke LIMIT=1 MODELS=sdxl-turbo scripts/run_phase2.sh   # smoke test
-#   RERUN="C D" ARCHIVE=noclamp scripts/run_phase2.sh   # keep the old C/D results under *_noclamp, rerun them
+#   RERUN=C+D ARCHIVE=noclamp scripts/run_phase2.sh   # keep the old C/D results under *_noclamp, rerun them
 #   FROM=3 scripts/run_phase2.sh       # skip stages 1-2 (condition A is already generated and judged)
 #
 # Only one vLLM server runs at a time, so a single 40 GB GPU is enough:
@@ -35,6 +35,7 @@ trap '$SERVE stop' EXIT
 step() { echo; echo "=== $(date '+%H:%M:%S') $* ==="; }
 FROM=${FROM:-1}
 
+RERUN=${RERUN//+/ }   # "C+D" (sbatch --export cannot carry spaces) == "C D"
 if [[ -n ${RERUN:-} ]]; then
   step "0/6 archive and reset conditions $RERUN"
   if [[ -n ${ARCHIVE:-} && ! -e $OUT/records_$ARCHIVE.json ]]; then  # once: a resumed job must not overwrite it
