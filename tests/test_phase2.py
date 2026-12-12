@@ -200,3 +200,11 @@ def test_parser_keeps_only_text_the_user_asked_for():
     assert requested_text(["OPEN"], ["a shop sign with the word OPEN"]) == ["OPEN"]
     assert requested_text(["Hi"], ["a cake", "write 'Hi' on it"]) == ["Hi"]
     assert requested_text(["Hi", "x"], ["a mug, 'Hi'"]) == ["Hi"]
+
+
+def test_judge_sees_current_requirements_not_contradicting_history():
+    from t2i_eval.agent import TURN_SEP, judge_request
+
+    assert judge_request("a blue cup") == "a blue cup"
+    told = judge_request(TURN_SEP.join(["a blue cup next to a book", "now make the cup red"]))
+    assert "now make the cup red" in told and "blue" not in told

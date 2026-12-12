@@ -25,6 +25,16 @@ from .judge import judge_record
 from .llm import raise_if_endpoint_error, usage_delta, usage_of
 
 TURN_SEP = " Then: "  # joins a chat's user turns into one request for the judge
+
+
+def judge_request(request: str) -> str:
+    """What the judge and the explainer are told the user asked for. In a multi-turn chat the earlier turns
+    can contradict the later ones ("a blue cup ... Then: now make the cup red"); a small judge then fails a
+    plainly red cup. The checklist already holds the merged, current requirements, so say that instead."""
+    if TURN_SEP not in request:
+        return request
+    return ("A multi-turn chat; the latest message was: " + request.split(TURN_SEP)[-1].strip()
+            + ". The elements below are the current requirements and override anything said earlier.")
 NUM_WORDS = {2: "two", 3: "three", 4: "four", 5: "five", 6: "six", 7: "seven", 8: "eight", 9: "nine", 10: "ten"}
 
 
@@ -312,7 +322,7 @@ class PromptCraftAgent:
                 rnd["prompt"], path, model=cfg.model, seed=cur_seed, negative_prompt=rnd["negative_prompt"],
                 steps=rnd["steps"], guidance=rnd["guidance"])
             if self.judge is not None:
-                rnd.update(judge_record({"prompt": request, "elements": elements, "image_path": str(path)}, self.judge))
+                rnd.update(judge_record({"prompt": judge_request(request), "elements": elements, "image_path": str(path)}, self.judge))
             if cfg.loop_metrics:
                 from .metrics import compute_aesthetic_score, compute_clip_score
 
@@ -341,7 +351,7 @@ class PromptCraftAgent:
         explanation = None
         if cfg.explain and self.explainer is not None:
             try:
-                explanation = self.explainer.explain(request, best, self.capability_notes)
+                explanation = self.explainer.explain(judge_request(request), best, self.capability_notes)
             except Exception as exc:
                 explanation = f"(explanation unavailable: {type(exc).__name__})"
         u1 = self._usage()
