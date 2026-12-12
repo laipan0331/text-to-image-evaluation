@@ -2,11 +2,13 @@
 
     python scripts/make_paper_assets.py \
         --main results_cluster/outputs_v100/records.json \
-        --noclamp results_cluster/noclamp/records_3b.json \
+        --ablation none=results_cluster/outputs_v100/records_noclamp.json \
+                   clamp=results_cluster/outputs_v100/records_clamponly.json \
+                   +reseed=results_cluster/outputs_v100/records.json \
         --small results_cluster/outputs_v100/records.json --large results_cluster/outputs_v100_7b/records.json \
         --out docs/paper
 
-Writes tables/{main,gain,guardrail,scale}.tex, figures/gain_by_category.pdf and results_summary.json.
+Writes tables/{main,gain,ablation,scale}.tex, figures/gain_by_category.pdf and results_summary.json.
 Only records the evaluation judge scored are used (a few judge replies are unparseable JSON).
 """
 from __future__ import annotations
@@ -116,31 +118,54 @@ def clamp_rate(records) -> dict:
     return out
 
 
-def guardrail_table(off: dict, on: dict, off_clamp: dict, on_clamp: dict) -> str:
+def repeat_rate(records) -> dict:
+    """Share of retry rounds whose proposal (prompt, negative, steps, CFG) equals the previous round's.
+
+    Measured on the composer's proposal, before any reseeding, so it is comparable across variants."""
+    out = {}
+    for m in MODELS:
+        for c in "CD":
+            pairs = [(p, b) for r in records if r.get("condition") == c and r["model"] == m
+                     for p, b in zip(r.get("rounds", []), r.get("rounds", [])[1:])]
+            if pairs:
+                key = lambda x: (x["prompt"], x["negative_prompt"], x["steps"], x["guidance"])  # noqa: E731
+                out[f"{c}/{m}"] = sum(key(p) == key(b) for p, b in pairs) / len(pairs)
+    return out
+
+
+def ablation_table(variants: list[tuple[str, list[dict]]]) -> tuple[str, dict]:
+    """One row per condition x guard variant: does each tool-side guard help?"""
+    stats = {}
+    for label, recs in variants:
+        stats[label] = {"summary": condition_summary(scored(recs)), "oob": clamp_rate(recs),
+                        "repeat": repeat_rate(recs)}
     rows = []
     for m in MODELS:
-        rows.append(rf"\multicolumn{{7}}{{l}}{{\textit{{{MODEL_TEX[m]}}}}} \\")
+        rows.append(rf"\multicolumn{{8}}{{l}}{{\textit{{{MODEL_TEX[m]}}}}} \\")
         for c in "CD":
-            for tag, s in (("off", off.get(f"{c}/{m}")), ("on", on.get(f"{c}/{m}"))):
+            for label, _ in variants:
+                s = stats[label]["summary"].get(f"{c}/{m}")
                 if not s:
                     continue
-                rate = (off_clamp if tag == "off" else on_clamp).get(f"{c}/{m}")
-                oob = "--" if rate is None else f"{100 * rate:.0f}\\%"
-                rows.append(f"{COND_TEX[c]} & {tag} & {f2(s['element_pass_rate'], 3)} & "
+                pct = lambda d: "--" if d.get(f"{c}/{m}") is None else f"{100 * d[f'{c}/{m}']:.0f}\\%"  # noqa: E731
+                rows.append(f"{c} & {label} & {f2(s['element_pass_rate'], 3)} & "
                             f"{f2(s['prompt_all_pass_rate'], 3)} & {f2(s['aesthetic_score'])} & "
-                            f"{f2(s['latency_s'], 1)} & {oob} \\\\")
+                            f"{f2(s['latency_s'], 1)} & {pct(stats[label]['oob'])} & "
+                            f"{pct(stats[label]['repeat'])} \\\\")
         rows.append(r"\midrule")
     rows[-1] = r"\bottomrule"
-    return "\n".join([
-        r"\begin{table}[t]", r"\centering", r"\small", r"\setlength{\tabcolsep}{4pt}",
-        r"\begin{tabular}{llccccc}", r"\toprule",
-        r"Condition & Guard & Pass & All-pass & Aesth. & Lat. (s) & Req.\ out of range \\", r"\midrule", *rows,
-        r"\end{tabular}",
-        r"\caption{Tool-side guardrail ablation. \emph{off}: the agent's steps, CFG and negative prompt reach the "
-        r"diffusion model unchecked; \emph{on}: they are clamped to the model's valid range. "
-        r"Req.\ out of range: share of rounds in which the composer requested settings outside that range "
-        r"(with the guardrail on, they were clamped before generation).}",
-        r"\label{tab:guardrail}", r"\end{table}", ""])
+    tex = "\n".join([
+        r"\begin{table}[t]", r"\centering", r"\small", r"\setlength{\tabcolsep}{3.5pt}",
+        r"\begin{tabular}{llcccccc}", r"\toprule",
+        r"Cond. & Guards & Pass & All-pass & Aesth. & Lat. (s) & Out of range & Repeats \\", r"\midrule",
+        *rows, r"\end{tabular}",
+        r"\caption{Tool-side guard ablation (agent: Qwen2.5-VL-3B). \emph{none}: the composer's steps, CFG and "
+        r"negative prompt reach the diffusion model unchecked; \emph{clamp}: they are clamped to the model's valid "
+        r"range; \emph{+reseed}: a round that repeats an earlier one is given a fresh seed. "
+        r"Out of range: rounds whose \emph{requested} settings violate the range. "
+        r"Repeats: retry rounds whose proposal is identical to the previous round's.}",
+        r"\label{tab:ablation}", r"\end{table}", ""])
+    return tex, stats
 
 
 def scale_table(small: list[dict], large: list[dict], names=("3B", "7B")) -> tuple[str, dict]:
@@ -243,14 +268,19 @@ def details(records) -> dict:
                 "loop_round1_pass": sum(r["rounds"][0]["element_pass_rate"] for r in improved) / max(1, len(improved)),
                 "loop_final_pass": sum(r["loop_pass_rate"] for r in improved) / max(1, len(improved)),
                 "eval_judge_errors": sum(bool(r.get("judge_error")) for r in rs),
+                # the in-loop judge declared every element satisfied, the evaluation judge did not
+                "loop_allpass_eval_fail": sum(r.get("stop_reason") == "all_pass" and r.get("all_pass") is False
+                                              for r in rs),
+                "loop_allpass": sum(r.get("stop_reason") == "all_pass" for r in rs),
             }
     return out
 
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("--main", required=True)
-    p.add_argument("--noclamp")
+    p.add_argument("--main", required=True, help="records of the final system")
+    p.add_argument("--ablation", nargs="+", default=[], metavar="LABEL=PATH",
+                   help="guard variants in table order, e.g. none=records_noclamp.json clamp=... +reseed=...")
     p.add_argument("--small")
     p.add_argument("--large")
     p.add_argument("--out", default="docs/paper")
@@ -262,15 +292,18 @@ def main():
     write(out / "tables" / "main.tex", main_table(summary))
     write(out / "tables" / "gain.tex", gain_table(gain))
     gain_figure(gain, out / "figures" / "gain_by_category.pdf")
-    res = {"summary": summary, "gain": gain, "details": details(recs),
-           "n_unscored": len(recs) - len(sc), "clamp_rate_main": clamp_rate(recs)}
-    if a.noclamp:
-        nc = load(a.noclamp)
-        off = condition_summary(scored(nc))
-        res["noclamp"] = {"summary": off, "clamp_rate": clamp_rate(nc), "details": details(nc)}
-        write(out / "tables" / "guardrail.tex", guardrail_table(off, summary, res["noclamp"]["clamp_rate"], res["clamp_rate_main"]))
+    res = {"summary": summary, "gain": gain, "details": details(recs), "n_unscored": len(recs) - len(sc),
+           "out_of_range": clamp_rate(recs), "repeats": repeat_rate(recs)}
+    if a.ablation:
+        variants = [(spec.split("=", 1)[0], load(spec.split("=", 1)[1])) for spec in a.ablation]
+        tex, res["ablation"] = ablation_table(variants)
+        for label, recs_v in variants:
+            res["ablation"][label]["details"] = details(recs_v)
+        write(out / "tables" / "ablation.tex", tex)
     if a.small and a.large:
         tex, res["scale"] = scale_table(load(a.small), load(a.large))
+        res["scale"]["repeats"] = {"small": repeat_rate(load(a.small)), "large": repeat_rate(load(a.large))}
+        res["scale"]["out_of_range"] = {"small": clamp_rate(load(a.small)), "large": clamp_rate(load(a.large))}
         write(out / "tables" / "scale.tex", tex)
     write(out / "results_summary.json", json.dumps(res, indent=1))
 
