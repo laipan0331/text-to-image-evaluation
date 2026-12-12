@@ -167,3 +167,26 @@ def test_agent_applies_the_guardrail_and_logs_the_request(tmp_path):
         rnd = agent.run(COVER, cl, 1, tmp_path, f"c{clamp}")["rounds"][0]
         assert (seen[-1]["steps"], seen[-1]["guidance"], seen[-1]["negative_prompt"]) == want
         assert rnd["requested"]["steps"] == 50 and rnd["params_clamped"] is clamp
+
+
+def test_repeated_action_gets_a_fresh_seed(tmp_path):
+    class Stubborn:  # proposes the same prompt every round
+        def compose(self, *a, **k):
+            return {"thought": "", "prompt": "a cat", "negative_prompt": "", "steps": None, "guidance": None}
+
+    class Fails(MockJudge):  # never satisfied, so the loop keeps going
+        def judge(self, prompt, elements, image_path):
+            out = super().judge(prompt, elements, image_path)
+            return {**out, "verdicts": [{**v, "satisfied": False} for v in out["verdicts"]]}
+
+    cl = RuleParser().parse([COVER])
+    for guard in (True, False):
+        agent = PromptCraftAgent(Stubborn(), MockGenerator(), judge=Fails("mock-loop"),
+                                 config=AgentConfig(max_rounds=3, patience=5, explain=False, repeat_guard=guard))
+        rounds = agent.run(COVER, cl, 7, tmp_path, f"g{guard}")["rounds"]
+        seeds = [r["seed"] for r in rounds]
+        assert len(rounds) == 3
+        if guard:
+            assert len(set(seeds)) == 3 and [r["repeat_reseeded"] for r in rounds] == [False, True, True]
+        else:
+            assert seeds == [7, 7, 7] and not any(r["repeat_reseeded"] for r in rounds)

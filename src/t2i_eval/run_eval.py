@@ -50,6 +50,8 @@ def _parser() -> argparse.ArgumentParser:
     g.add_argument("--loop-metrics", action="store_true", help="compute CLIPScore/aesthetic every round")
     g.add_argument("--no-clamp", action="store_true",
                    help="ablation: pass the agent's steps / CFG / negative prompt to the model unchecked")
+    g.add_argument("--no-repeat-guard", action="store_true",
+                   help="ablation: let a round repeat an earlier round's prompt, settings and seed")
     g.add_argument("--limit", type=int, default=None, help="only the first N prompts per category")
     g.add_argument("--mock", action="store_true", help="offline stand-ins for LLM, generator and judges")
     g.add_argument("--guides", default="data/kb/guidelines.json")
@@ -162,7 +164,8 @@ def main(argv=None):
                     agent = build_agent(cond, m, llm_model=a.llm_model, loop_judge_model=a.loop_judge_model,
                                         mock=a.mock, generator=generator, guides=a.guides,
                                         llm_base_url=a.llm_base_url, loop_judge_base_url=a.loop_judge_base_url,
-                                        clamp_params=not a.no_clamp, profile_path=out / "capability_profile.json",
+                                        clamp_params=not a.no_clamp, repeat_guard=not a.no_repeat_guard,
+                                        profile_path=out / "capability_profile.json",
                                         failures_path=out / "kb" / "failure_cases.json",
                                         log_path=out / "logs" / f"agent-{cond}-{m}.jsonl",
                                         max_rounds=a.max_rounds, patience=a.patience, loop_metrics=a.loop_metrics)

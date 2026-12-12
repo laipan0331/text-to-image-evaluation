@@ -28,6 +28,12 @@ TURN_SEP = " Then: "  # joins a chat's user turns into one request for the judge
 NUM_WORDS = {2: "two", 3: "three", 4: "four", 5: "five", 6: "six", 7: "seven", 8: "eight", 9: "nine", 10: "ten"}
 
 
+def _signature(prompt, negative_prompt, steps, guidance, seed) -> tuple:
+    """Everything that determines the generated image (whitespace and case of the prompt ignored)."""
+    norm = lambda t: " ".join(str(t or "").lower().split())  # noqa: E731
+    return norm(prompt), norm(negative_prompt), steps, guidance, int(seed)
+
+
 # ------------------------------------------------------------------ composer
 COMPOSER_SYSTEM = """You are the prompt-writing agent of PromptCraft, which drives a text-to-image diffusion model.
 You work in rounds. Each round you see the element checklist, the target model, retrieved knowledge,
@@ -236,6 +242,7 @@ class AgentConfig:
     patience: int = 2
     use_rag: bool = True
     clamp_params: bool = True  # tool-side guardrail on steps / CFG / negative prompt (see generation.clamp_params)
+    repeat_guard: bool = True  # an action identical to an earlier round gets a fresh seed
     loop_metrics: bool = False  # CLIPScore + aesthetic per round (slower; CLIP is the tie-breaker)
     explain: bool = True
     retrieval_k: dict = field(default_factory=dict)
@@ -285,10 +292,20 @@ class PromptCraftAgent:
                          "negative_prompt": str(action.get("negative_prompt") or "")}
             applied = (clamp_params(cfg.model, **requested) if cfg.clamp_params
                        else {**requested, "clamped": False})
+            # Generation is deterministic: an action identical to an earlier round would only reproduce its
+            # image. Move to a fresh seed so that every round is a new sample.
+            repeated = False
+            if cfg.repeat_guard:
+                seen = {_signature(r["prompt"], r["negative_prompt"], r["steps"], r["guidance"], r["seed"])
+                        for r in rounds}
+                while _signature(action["prompt"], applied["negative_prompt"], applied["steps"],
+                                 applied["guidance"], cur_seed) in seen:
+                    cur_seed += 1000
+                    repeated = True
             rnd = {"round": k, "thought": action.get("thought", ""), "prompt": str(action["prompt"]),
                    "negative_prompt": applied["negative_prompt"],
                    "steps": applied["steps"], "guidance": applied["guidance"], "seed": cur_seed,
-                   "requested": requested, "params_clamped": applied["clamped"],
+                   "requested": requested, "params_clamped": applied["clamped"], "repeat_reseeded": repeated,
                    "model": cfg.model, "image_path": str(path), "retrieved": context,
                    "composer_error": composer_error}
             rnd["gen_latency_s"] = self.generator.generate(
