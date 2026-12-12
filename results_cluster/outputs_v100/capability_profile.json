@@ -1,0 +1,128 @@
+{
+  "sdxl": {
+    "by_element_kind": {
+      "count": {
+        "pass_rate": 0.6166666666666667,
+        "n": 60
+      },
+      "object": {
+        "pass_rate": 0.9444444444444444,
+        "n": 90
+      },
+      "relation": {
+        "pass_rate": 0.5666666666666667,
+        "n": 60
+      },
+      "color": {
+        "pass_rate": 0.8222222222222222,
+        "n": 90
+      },
+      "text": {
+        "pass_rate": 0.6444444444444445,
+        "n": 45
+      },
+      "style": {
+        "pass_rate": 0.9,
+        "n": 30
+      }
+    },
+    "by_count": {
+      "2": {
+        "pass_rate": 0.8235294117647058,
+        "n": 17
+      },
+      "3": {
+        "pass_rate": 0.625,
+        "n": 16
+      },
+      "4": {
+        "pass_rate": 0.5714285714285714,
+        "n": 14
+      },
+      "5": {
+        "pass_rate": 1.0,
+        "n": 2
+      },
+      "6": {
+        "pass_rate": 0.0,
+        "n": 6
+      },
+      "7": {
+        "pass_rate": 0.6,
+        "n": 5
+      }
+    },
+    "notes": [
+      "counting: pass rate 0.73 for counts <= 3 vs 0.48 for counts > 3 (n=33/27).",
+      "relation: element pass rate 0.57 (n=60).",
+      "count: element pass rate 0.62 (n=60).",
+      "text: element pass rate 0.64 (n=45).",
+      "color: element pass rate 0.82 (n=90).",
+      "style: element pass rate 0.90 (n=30).",
+      "object: element pass rate 0.94 (n=90)."
+    ]
+  },
+  "sdxl-turbo": {
+    "by_element_kind": {
+      "count": {
+        "pass_rate": 0.75,
+        "n": 60
+      },
+      "object": {
+        "pass_rate": 0.9666666666666667,
+        "n": 90
+      },
+      "relation": {
+        "pass_rate": 0.6166666666666667,
+        "n": 60
+      },
+      "color": {
+        "pass_rate": 0.8777777777777778,
+        "n": 90
+      },
+      "text": {
+        "pass_rate": 0.7777777777777778,
+        "n": 45
+      },
+      "style": {
+        "pass_rate": 0.9333333333333333,
+        "n": 30
+      }
+    },
+    "by_count": {
+      "2": {
+        "pass_rate": 0.8235294117647058,
+        "n": 17
+      },
+      "3": {
+        "pass_rate": 0.75,
+        "n": 16
+      },
+      "4": {
+        "pass_rate": 0.7857142857142857,
+        "n": 14
+      },
+      "5": {
+        "pass_rate": 0.5,
+        "n": 2
+      },
+      "6": {
+        "pass_rate": 0.6666666666666666,
+        "n": 6
+      },
+      "7": {
+        "pass_rate": 0.6,
+        "n": 5
+      }
+    },
+    "notes": [
+      "counting: pass rate 0.79 for counts <= 3 vs 0.70 for counts > 3 (n=33/27).",
+      "relation: element pass rate 0.62 (n=60).",
+      "count: element pass rate 0.75 (n=60).",
+      "text: element pass rate 0.78 (n=45).",
+      "color: element pass rate 0.88 (n=90).",
+      "style: element pass rate 0.93 (n=30).",
+      "object: element pass rate 0.97 (n=90)."
+    ]
+  }
+}

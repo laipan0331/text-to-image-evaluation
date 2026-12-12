@@ -116,7 +116,7 @@ def clamp_rate(records) -> dict:
     return out
 
 
-def guardrail_table(off: dict, on: dict, off_clamp: dict) -> str:
+def guardrail_table(off: dict, on: dict, off_clamp: dict, on_clamp: dict) -> str:
     rows = []
     for m in MODELS:
         rows.append(rf"\multicolumn{{7}}{{l}}{{\textit{{{MODEL_TEX[m]}}}}} \\")
@@ -124,7 +124,8 @@ def guardrail_table(off: dict, on: dict, off_clamp: dict) -> str:
             for tag, s in (("off", off.get(f"{c}/{m}")), ("on", on.get(f"{c}/{m}"))):
                 if not s:
                     continue
-                oob = f"{100 * off_clamp[f'{c}/{m}']:.0f}\\%" if tag == "off" and f"{c}/{m}" in off_clamp else "0\\%"
+                rate = (off_clamp if tag == "off" else on_clamp).get(f"{c}/{m}")
+                oob = "--" if rate is None else f"{100 * rate:.0f}\\%"
                 rows.append(f"{COND_TEX[c]} & {tag} & {f2(s['element_pass_rate'], 3)} & "
                             f"{f2(s['prompt_all_pass_rate'], 3)} & {f2(s['aesthetic_score'])} & "
                             f"{f2(s['latency_s'], 1)} & {oob} \\\\")
@@ -133,11 +134,12 @@ def guardrail_table(off: dict, on: dict, off_clamp: dict) -> str:
     return "\n".join([
         r"\begin{table}[t]", r"\centering", r"\small", r"\setlength{\tabcolsep}{4pt}",
         r"\begin{tabular}{llccccc}", r"\toprule",
-        r"Condition & Guard & Pass & All-pass & Aesth. & Lat. (s) & Out of range \\", r"\midrule", *rows,
+        r"Condition & Guard & Pass & All-pass & Aesth. & Lat. (s) & Req.\ out of range \\", r"\midrule", *rows,
         r"\end{tabular}",
         r"\caption{Tool-side guardrail ablation. \emph{off}: the agent's steps, CFG and negative prompt reach the "
         r"diffusion model unchecked; \emph{on}: they are clamped to the model's valid range. "
-        r"Out of range: share of rounds whose request violated the range.}",
+        r"Req.\ out of range: share of rounds in which the composer requested settings outside that range "
+        r"(with the guardrail on, they were clamped before generation).}",
         r"\label{tab:guardrail}", r"\end{table}", ""])
 
 
@@ -266,7 +268,7 @@ def main():
         nc = load(a.noclamp)
         off = condition_summary(scored(nc))
         res["noclamp"] = {"summary": off, "clamp_rate": clamp_rate(nc), "details": details(nc)}
-        write(out / "tables" / "guardrail.tex", guardrail_table(off, summary, res["noclamp"]["clamp_rate"]))
+        write(out / "tables" / "guardrail.tex", guardrail_table(off, summary, res["noclamp"]["clamp_rate"], res["clamp_rate_main"]))
     if a.small and a.large:
         tex, res["scale"] = scale_table(load(a.small), load(a.large))
         write(out / "tables" / "scale.tex", tex)

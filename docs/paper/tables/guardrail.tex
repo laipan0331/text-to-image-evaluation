@@ -1,0 +1,24 @@
+\begin{table}[t]
+\centering
+\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{llccccc}
+\toprule
+Condition & Guard & Pass & All-pass & Aesth. & Lat. (s) & Req.\ out of range \\
+\midrule
+\multicolumn{7}{l}{\textit{SDXL}} \\
+C: agent + RAG & off & 0.678 & 0.527 & 5.55 & 26.2 & 80\% \\
+C: agent + RAG & on & 0.668 & 0.513 & 5.52 & 26.8 & 82\% \\
+D: agent, no RAG & off & 0.728 & 0.567 & 5.53 & 30.0 & 5\% \\
+D: agent, no RAG & on & 0.735 & 0.573 & 5.52 & 29.7 & 4\% \\
+\midrule
+\multicolumn{7}{l}{\textit{SDXL-Turbo}} \\
+C: agent + RAG & off & 0.725 & 0.547 & 4.94 & 17.5 & 91\% \\
+C: agent + RAG & on & 0.707 & 0.514 & 5.37 & 12.6 & 92\% \\
+D: agent, no RAG & off & 0.833 & 0.720 & 5.05 & 17.2 & 100\% \\
+D: agent, no RAG & on & 0.768 & 0.593 & 5.40 & 12.9 & 100\% \\
+\bottomrule
+\end{tabular}
+\caption{Tool-side guardrail ablation. \emph{off}: the agent's steps, CFG and negative prompt reach the diffusion model unchecked; \emph{on}: they are clamped to the model's valid range. Req.\ out of range: share of rounds in which the composer requested settings outside that range (with the guardrail on, they were clamped before generation).}
+\label{tab:guardrail}
+\end{table}
