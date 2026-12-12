@@ -1,10 +1,12 @@
 # PromptCraft: evaluation-driven agentic chatbot for text-to-image creation
 
-This repo implements the system described in the paper *PromptCraft: An Evaluation-Driven Agentic Chatbot for Text-to-Image Creation* (Phase 1 preliminary paper):
+This repo implements the system described in the paper *PromptCraft: An Evaluation-Driven Agentic Chatbot for Text-to-Image Creation* (final paper: [docs/paper/main.tex](docs/paper/main.tex); results: [results_cluster/](results_cluster/)):
 
 - **The offline benchmark** (5 categories, 2 models). It produces condition A (direct prompts) and the model-capability profile.
 - **The PromptCraft agent.** A requirement parser turns the user's messages into an element checklist. The retriever (RAG) searches guides, the capability profile and past failure cases. A ReAct-style agent calls the `generate_image` tool. The in-loop MLLM judge scores each element. The iteration controller decides whether to stop, and every round goes to a log store. The user gets a design-language explanation and can work in a chat CLI or a Gradio front end.
-- **The Phase 2 protocol.** It compares conditions A–D with a separate evaluation judge, blind human ratings, agreement statistics and a metric-bias analysis.
+- **The Phase 2 protocol.** It compares conditions A–D with a separate evaluation judge, CLIPScore and an aesthetic score, with bootstrap confidence intervals and case studies. The code also supports blind human ratings and agreement statistics (`human_eval.py`). The final paper does not use them: with the instructor's approval, it relies on automatic metrics and case studies.
+
+**Tool-side guards** (both on by default): `generation.clamp_params` clamps the sampler settings the agent asks for to each model's working range (SDXL: 20–50 steps, CFG 3–9; SDXL-Turbo: 1–4 steps, CFG 0, no negative prompt). In `agent.py`, a round that would repeat an earlier one exactly (same prompt, negative prompt, steps, CFG and seed) gets a fresh seed. Turn them off with `--no-clamp` and `--no-repeat-guard`; the paper's guard ablation compares none / clamp / clamp + reseed.
 
 ## Paper-to-code map
 
@@ -46,6 +48,31 @@ sbatch --export=ALL,LIMIT=5 scripts/phase2.sbatch   # pilot, 25 prompts
 sbatch scripts/phase2.sbatch                        # full run
 scripts/demo_app.sh                                 # chat app on a GPU node
 ```
+
+## Reproducing the paper
+
+The paper's runs used Explorer's V100 (32 GB) nodes: the agent and in-loop judge were Qwen2.5-VL-3B in fp16, and the evaluation judge was InternVL3-8B. The `PROFILE=v100` settings are in `scripts/phase2.sbatch`. The V100 environment archive is built with the cu126 command in `scripts/setup_envs.sh`.
+
+```bash
+V="-p courses-gpu --gres=gpu:v100-sxm2:1"
+E="ALL,PROFILE=v100,MIN_GPU_MB=30000,ENV_ARCHIVE=/scratch/$USER/envs_v100.tar"
+sbatch $V --export=$E,OUT=outputs_v100 scripts/phase2.sbatch                     # main run, 150 prompts x 2 models
+sbatch $V --export=$E,OUT=outputs_v100_7b,LIMIT=15,MODELS=sdxl-turbo,AGENT_MODEL=Qwen/Qwen2.5-VL-7B-Instruct,AGENT_NAME=qwen2.5-vl-7b,AGENT_GPU_UTIL=0.62 scripts/phase2.sbatch   # agent-size check
+# guard ablation: keep the current C/D results under records_<tag>.json, then rerun C and D (FROM=3 skips condition A)
+sbatch $V --export=$E,OUT=outputs_v100,RERUN=C+D,KEEP_AS=noclamp,FROM=3 scripts/phase2.sbatch
+```
+
+The records of those runs are in `results_cluster/`: for each run, `records.json` (final, with both guards), `records_clamponly.json` and `records_noclamp.json`, plus `analysis.json` and `capability_profile.json`. The images are not included. Tables and figures for the paper are rebuilt from the records on any machine, with no GPU:
+
+```bash
+python scripts/make_paper_assets.py --main results_cluster/outputs_v100/records.json \
+    --ablation none=results_cluster/outputs_v100/records_noclamp.json clamp=results_cluster/outputs_v100/records_clamponly.json +reseed=results_cluster/outputs_v100/records.json \
+    --small results_cluster/outputs_v100/records.json --large results_cluster/outputs_v100_7b/records.json --out docs/paper
+python scripts/make_system_diagram.py      # docs/paper/figures/system_diagram.pdf
+python scripts/make_overleaf_zip.py        # promptcraft_paper_overleaf.zip
+```
+
+The demo chat app on a V100 node: `PROFILE=v100 ENV_ARCHIVE=/scratch/$USER/envs_v100.tar MODEL=sdxl-turbo SHARE=1 bash scripts/demo_app.sh`.
 
 ## Full Phase 2 run
 
@@ -100,4 +127,4 @@ python -m t2i_eval judge --judge-model mock
 - The LAION aesthetic predictor was trained on photographs and art ratings; it is a coarse signal for flat posters and text-heavy images.
 - The guidelines in `data/kb/guidelines.json` are general prompting advice, not measured results. Measured claims come only from the capability profile.
 - The SDXL-Turbo latency study (the paper's optional extension) needs a GPU run; the latency columns are already in `condition_summary`.
-- No measured results are included yet. Run the pipeline to produce them.
+- The in-loop judge is lenient: it accepts far more elements than the evaluation judge. In the paper's runs, 37% of the agent's "all elements pass" stops were failed by the evaluation judge. See the Limitations section of the paper.
