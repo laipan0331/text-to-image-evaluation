@@ -1,0 +1,210 @@
+% =====================================================================
+% PromptCraft — Phase 2 draft: Methodology and Limitations
+% Paste into the Overleaf project. Needs \usepackage{booktabs} and \usepackage{amssymb}
+% (for \checkmark) in the preamble.
+% =====================================================================
+
+\section{Methodology}
+\label{sec:method}
+
+We evaluate whether element-level, judge-driven iteration with retrieval (PromptCraft) improves
+instruction following over direct prompting and over a one-shot LLM rewrite, and how much of the
+gain comes from retrieval. All components run on open-weight models on a single 32\,GB GPU.
+
+\subsection{Benchmark}
+\label{sec:benchmark}
+
+We built a benchmark of 150 prompts, 30 in each of five categories that probe known weaknesses of
+diffusion models: \emph{counting} (2--7 instances of one object, e.g.\ ``5 lanterns on a wooden
+table''), \emph{spatial} relations (left of, right of, on top of, behind), \emph{color binding}
+(two objects with two different colors), \emph{text rendering} (a short word on a carrier such as a
+street sign), and \emph{compound} prompts that combine a count, a color, a relation and a style.
+Prompts are generated from fixed vocabularies with a fixed random seed, so the bank is reproducible.
+
+Every prompt carries a structured checklist of the form
+\{\texttt{objects}, \texttt{relations}, \texttt{text}, \texttt{style}\}, which is flattened into
+atomic, visually verifiable \emph{elements}, each with a kind (\texttt{object}, \texttt{count},
+\texttt{color}, \texttt{relation}, \texttt{text}, \texttt{style}) and a statement such as ``exactly 5
+lantern(s) are visible''. Each prompt also has one fixed generation seed, shared by all models and
+conditions, so that differences between conditions are not caused by seed luck.
+
+\subsection{Models}
+\label{sec:models}
+
+Table~\ref{tab:models} lists the models. We generate with two diffusion models from the same family
+that sit at different points of the quality--speed trade-off: SDXL~1.0 and its adversarially
+distilled variant SDXL-Turbo. This lets us ask whether iterative prompting can compensate for the
+weaker instruction following of a fast, distilled model.
+
+The agent LLM, the requirement parser and the in-loop judge are Qwen2.5-VL-3B-Instruct. A 3B agent
+was dictated by the hardware: the agent server and SDXL share one 32\,GB V100 during the agent
+conditions, and a 7B agent next to SDXL ran out of memory. To see how much agent size matters, we
+additionally ran Qwen2.5-VL-7B-Instruct as the agent on SDXL-Turbo, which needs less memory, for the
+first 15 prompts of each category (75 prompts). The
+\emph{evaluation} judge is InternVL3-8B, a different model family. Separating the two prevents the
+agent from being scored by the same model it optimized against; the pipeline refuses to run if the
+two names coincide, and we additionally report the gap between in-loop and evaluation pass rates as
+a check for judge overfitting. Both vision-language models are served with vLLM~0.11 through an
+OpenAI-compatible API, in fp16 and with temperature~0. Images are downscaled to at most $768$ pixels per side
+before they are sent to a judge.
+
+\begin{table}[t]
+\centering
+\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+Role & Model & Settings \\
+\midrule
+Generator (quality) & SDXL 1.0 base & 30 steps, CFG 7.0, fp16 \\
+Generator (speed) & SDXL-Turbo & 4 steps, CFG 0.0, fp16 \\
+Agent LLM, parser, in-loop judge & Qwen2.5-VL-3B-Instruct & vLLM, fp16, temperature 0 \
+Agent (size comparison only) & Qwen2.5-VL-7B-Instruct & SDXL-Turbo, 75 prompts \\
+Evaluation judge & InternVL3-8B & vLLM, fp16, temperature 0 \\
+CLIPScore & CLIP ViT-B/32 & $2.5\cdot\max(\cos,0)$ \\
+Aesthetic score & LAION aesthetic predictor v2 & MLP on CLIP ViT-L/14 \\
+\bottomrule
+\end{tabular}
+\caption{Models used in the experiments.}
+\label{tab:models}
+\end{table}
+
+\subsection{Experimental conditions}
+\label{sec:conditions}
+
+We compare four conditions on every prompt and both generators (Table~\ref{tab:conditions}).
+Condition~B isolates the effect of an LLM rewrite without feedback; C versus D isolates the effect of
+retrieval, since both use the same agent loop.
+
+\begin{table}[t]
+\centering
+\small
+\begin{tabular}{@{}llccc@{}}
+\toprule
+ & Condition & LLM rewrite & Judge feedback loop & Retrieval \\
+\midrule
+A & Direct prompt (baseline) & -- & -- & -- \\
+B & One-shot rewrite & \checkmark & -- & -- \\
+C & PromptCraft agent + RAG & \checkmark & \checkmark & \checkmark \\
+D & PromptCraft agent, no RAG & \checkmark & \checkmark & -- \\
+\bottomrule
+\end{tabular}
+\caption{Experimental conditions. All start from the prompt's fixed seed.}
+\label{tab:conditions}
+\end{table}
+
+\paragraph{Condition B.} A single LLM call rewrites the request into one prompt (and an optional
+negative prompt), with an instruction to keep every requested object, count, color, relation, text
+and style. There is no checklist, no judge and no retrieval.
+
+\paragraph{Conditions C and D: the agent loop.} Each round follows a ReAct-style
+thought--action--observation cycle:
+(1)~retrieve knowledge for the elements that are still failing (C only);
+(2)~the composer LLM sees the checklist, the elements to fix, the retrieved knowledge and all
+previous rounds with the judge's per-element verdicts, and returns a short thought, a prompt, a
+negative prompt, optional step/guidance overrides and whether to change the seed;
+(3)~it calls the \texttt{generate\_image} tool;
+(4)~the in-loop judge returns a verdict and a short reason for every element.
+The composer is instructed to rewrite only what is needed to fix the failed elements and to keep the
+wording that made other elements pass. The iteration controller stops when all elements pass, after
+4 rounds, or after 2 consecutive rounds without improvement in element pass rate, and returns the
+best round. If the composer returns malformed output, a deterministic template composer is used for
+that round and the error is logged; if the LLM server itself is unreachable or returns an error, the
+run stops instead of silently falling back, so that infrastructure faults cannot masquerade as
+agent behavior.
+
+\paragraph{Tool-side guardrail.} The \texttt{generate\_image} tool clamps the composer's sampler
+settings to the range each generator supports: 20--50 steps and CFG 3--9 for SDXL; 1--4 steps, CFG~0
+and no negative prompt for SDXL-Turbo, which is distilled to sample without classifier-free
+guidance. Both the requested and the applied values are logged. We added the guardrail after a
+first full run in which the 3B composer routinely requested out-of-range settings despite a
+retrieved guideline stating the valid range; we report that run as an ablation
+(guardrail \emph{off}) in Section~\ref{sec:results}. All other numbers use the guardrail.
+
+\paragraph{Retrieval.} The knowledge base has three parts:
+(i)~22 hand-written prompt-writing guidelines, each tagged with the element kinds it applies to;
+(ii)~a model-capability profile computed from condition~A on all 150 prompts, i.e.\ per-model pass rates by element
+kind and by requested count, rendered as short notes of the form ``counting: pass rate $x$ for
+counts $\le 3$ vs.\ $y$ for counts $> 3$''; and
+(iii)~a library of failed prompts paired with the later rewrite that fixed them, harvested from agent
+logs. Retrieval uses TF-IDF cosine similarity between the failing elements and each document,
+filtered by element kind and target model, returning up to 4 guidelines, 4 profile notes and 2
+failure cases. A failure case is never retrieved for the benchmark prompt it was harvested from.
+In the benchmark runs the failure library is built only after all conditions have run, so
+condition~C retrieves guidelines and the capability profile; the failure library is used by the
+interactive chatbot.
+
+\subsection{Metrics}
+\label{sec:metrics}
+
+All final images, from every condition, are scored by the evaluation judge against the
+\emph{original} request and checklist, never against the agent's rewritten prompt.
+\begin{itemize}
+  \item \textbf{Element pass rate}: the fraction of a prompt's elements that the evaluation judge
+        marks as satisfied, averaged over prompts. This is our primary metric.
+  \item \textbf{All-pass rate}: the fraction of prompts whose elements all pass.
+  \item \textbf{CLIPScore} between the original request and the image.
+  \item \textbf{Aesthetic score} from the LAION aesthetic predictor (1--10 scale).
+  \item \textbf{Cost}: rounds used, wall-clock latency, generation latency, and LLM calls and tokens.
+\end{itemize}
+We report means with 95\% percentile bootstrap confidence intervals (2{,}000 resamples), overall
+and per category. Because all conditions share prompts and seeds, we also report the paired
+per-prompt gain of each condition over condition~A with a bootstrap CI.
+
+\subsection{Qualitative analysis}
+\label{sec:qual}
+
+Following discussion with the instructor, we do not run a human rating study or a usability study.
+Instead we complement the automatic metrics with case studies drawn from the per-round logs: prompts
+where the agent repaired a failing element and how, prompts where it could not (and whether the
+capability profile predicted this), and cases where the in-loop and evaluation judges disagree,
+which we inspect by eye to characterize judge errors.
+
+\subsection{Implementation}
+\label{sec:impl}
+
+The system is implemented in Python (diffusers, transformers, scikit-learn) with a Gradio chat front
+end, and is covered by 30 unit tests that run offline with mock components. Every round is appended
+to a JSONL log with the prompt, negative prompt, seed, parameters, image path, retrieved documents
+and judge verdicts, so every result can be traced and reproduced. The experiments ran on
+Northeastern's Explorer cluster on a single NVIDIA V100-SXM2 (32\,GB) per job. Only one vLLM server
+runs at a time: the agent server (with 40\% of GPU memory) shares the GPU with the diffusion model
+during conditions B--D, and the evaluation judge runs alone afterwards. Each job gets its own server
+ports, and a health check verifies that the expected model is being served before a stage starts.
+
+% =====================================================================
+
+\section{Limitations}
+\label{sec:limitations}
+
+\paragraph{Automatic judging.} Our primary metric comes from an MLLM judge. Using a different model
+family for evaluation than for the agent loop reduces, but does not remove, the risk that the agent
+learns prompts that please vision-language models rather than people, and the judge itself makes
+errors (Section~\ref{sec:qual}). We do not have human ratings to calibrate it; the case studies only
+illustrate typical errors.
+
+\paragraph{Benchmark scope.} 150 synthetic prompts from fixed vocabularies cover the five categories
+evenly but are simpler and more uniform than real user requests. Per-category estimates rest on 30
+prompts and have wide confidence intervals.
+
+\paragraph{Metrics.} CLIPScore truncates text to 77 tokens and is known to be weakly sensitive to
+counts and spatial relations. The LAION aesthetic predictor was trained on photographs and art and is
+a coarse signal for flat posters and text-heavy images.
+
+\paragraph{Retrieval.} Retrieval is TF-IDF over a small, keyword-heavy knowledge base; dense
+retrieval may help for free-form requests. In the benchmark the failure-case library was not
+available to condition~C, and the capability profile is derived from the same prompt bank (as
+aggregate statistics from condition~A), which favors condition~C slightly compared with deployment
+on unseen requests.
+
+\paragraph{Agent size.} Our main agent is a 3B model, chosen to fit the available GPU. Small models
+follow long instructions less reliably (e.g.\ the out-of-range sampler settings that motivated the
+guardrail) and are lenient judges of their own images. The 7B comparison covers only SDXL-Turbo and
+75 prompts, so it indicates a trend rather than establishing one.
+
+\paragraph{Agent design.} The agent is ReAct-style with one fixed action per round
+(\texttt{generate\_image}); it does not choose among tools. The requirement parser depends on the LLM
+following a JSON schema, and its errors propagate to the checklist.
+
+\paragraph{Scope of evaluation.} We evaluate two generators from one model family, a single seed per
+prompt, and no human or usability study. The guardrail was introduced after inspecting the results of
+a first run, so the guardrail-on results are not from a pre-registered design. The chat interface was tested by the author only.
