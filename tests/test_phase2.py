@@ -190,3 +190,13 @@ def test_repeated_action_gets_a_fresh_seed(tmp_path):
             assert len(set(seeds)) == 3 and [r["repeat_reseeded"] for r in rounds] == [False, True, True]
         else:
             assert seeds == [7, 7, 7] and not any(r["repeat_reseeded"] for r in rounds)
+
+
+def test_parser_keeps_only_text_the_user_asked_for():
+    from t2i_eval.req_parser import requested_text
+
+    assert requested_text(["a"], ["a red apple on a wooden table"]) == []
+    assert requested_text(["SALE"], ['a poster that says "SALE"']) == ["SALE"]
+    assert requested_text(["OPEN"], ["a shop sign with the word OPEN"]) == ["OPEN"]
+    assert requested_text(["Hi"], ["a cake", "write 'Hi' on it"]) == ["Hi"]
+    assert requested_text(["Hi", "x"], ["a mug, 'Hi'"]) == ["Hi"]

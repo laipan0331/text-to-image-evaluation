@@ -59,7 +59,25 @@ class LLMParser:
         user = (f"Conversation so far:\n{convo}\n\n"
                 f"Current checklist:\n{json.dumps(current or EMPTY)}\n\n"
                 "Return the updated checklist as JSON.")
-        return normalize_checklist(self.llm.complete_json(user, system=PARSER_SYSTEM))
+        cl = normalize_checklist(self.llm.complete_json(user, system=PARSER_SYSTEM))
+        cl["text"] = requested_text(cl["text"], history)
+        return cl
+
+
+_TEXT_CUES = re.compile(r"\b(text|texts|word|words|say|says|saying|read|reads|sign|label|title|caption|headline|"
+                        r"logo|letter|letters|lettering|spell|spelled|spelling|write|written|writing|typography)\b")
+
+
+def requested_text(texts: list[str], history: list[str]) -> list[str]:
+    """Keep text elements only when the user asked for text: a quoted string, or a cue such as
+    'the word', 'a sign that says'. Small parsers otherwise invent text from plain words
+    ('a red apple' -> render the text 'a')."""
+    said = " ".join(history)
+    if _TEXT_CUES.search(said.lower()):
+        return texts
+    pairs = re.findall(r"[\"“‘]([^\"”’]+)[\"”’]|(?<!\w)'([^']+)'(?!\w)", said)
+    quoted = {(a or b).strip().lower() for a, b in pairs}
+    return [t for t in texts if t.strip().lower() in quoted]
 
 
 # ---------------------------------------------------------------- rule-based fallback
