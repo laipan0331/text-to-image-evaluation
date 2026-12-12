@@ -5,7 +5,7 @@
 #   LIMIT=5 scripts/run_phase2.sh      # pilot: 5 prompts per category (25 prompts)
 #   scripts/run_phase2.sh              # full bank: 150 prompts
 #   OUT=outputs_smoke LIMIT=1 MODELS=sdxl-turbo scripts/run_phase2.sh   # smoke test
-#   RERUN=C+D ARCHIVE=noclamp scripts/run_phase2.sh   # keep the old C/D results under *_noclamp, rerun them
+#   RERUN=C+D KEEP_AS=noclamp scripts/run_phase2.sh   # keep the old C/D results under *_noclamp, rerun them
 #   FROM=3 scripts/run_phase2.sh       # skip stages 1-2 (condition A is already generated and judged)
 #
 # Only one vLLM server runs at a time, so a single 40 GB GPU is enough:
@@ -38,21 +38,21 @@ FROM=${FROM:-1}
 RERUN=${RERUN:-}; RERUN=${RERUN//+/ }   # "C+D" (sbatch --export cannot carry spaces) == "C D"
 if [[ -n ${RERUN:-} ]]; then
   step "0/6 archive and reset conditions $RERUN"
-  if [[ -n ${ARCHIVE:-} && ! -e $OUT/records_$ARCHIVE.json ]]; then  # once: a resumed job must not overwrite it
-    cp "$OUT/records.json" "$OUT/records_$ARCHIVE.json"
+  if [[ -n ${KEEP_AS:-} && ! -e $OUT/records_$KEEP_AS.json ]]; then  # once: a resumed job must not overwrite it
+    cp "$OUT/records.json" "$OUT/records_$KEEP_AS.json"
     for c in $RERUN; do
       if [[ -d $OUT/images/$c ]]; then
-        mkdir -p "$OUT/images_$ARCHIVE" && mv "$OUT/images/$c" "$OUT/images_$ARCHIVE/$c"
+        mkdir -p "$OUT/images_$KEEP_AS" && mv "$OUT/images/$c" "$OUT/images_$KEEP_AS/$c"
       fi
       for f in "$OUT"/logs/agent-"$c"-*.jsonl; do
-        if [[ -e $f ]]; then mv "$f" "${f%.jsonl}.$ARCHIVE.jsonl"; fi
+        if [[ -e $f ]]; then mv "$f" "${f%.jsonl}.$KEEP_AS.jsonl"; fi
       done
     done
     $TE reset --conditions $RERUN
-  elif [[ -z ${ARCHIVE:-} ]]; then
+  elif [[ -z ${KEEP_AS:-} ]]; then
     $TE reset --conditions $RERUN
   else
-    echo "$OUT/records_$ARCHIVE.json exists: already archived, resuming"
+    echo "$OUT/records_$KEEP_AS.json exists: already archived, resuming"
   fi
 fi
 

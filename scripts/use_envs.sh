@@ -3,7 +3,7 @@
 # once, then points PY and VLLM at it. Model weights stay in $HF_HOME on /scratch: they are a few
 # large files, which the shared file system handles well.
 LOCAL=/tmp/$USER
-ARCHIVE=${ENV_ARCHIVE:-/scratch/$USER/envs.tar}
+ENV_TAR=${ENV_ARCHIVE:-/scratch/$USER/envs.tar}
 # re-unpack when the node holds nothing, a partial copy, or another archive (A100 vs V100 builds)
 # Jobs that share a node share /tmp/$USER: hold a lock so a second job waits for an unpack in progress
 # instead of deleting it. (A node never runs jobs that need two different archives at once in practice;
@@ -12,11 +12,11 @@ mkdir -p "$LOCAL"
 exec 9>"$LOCAL/.envs.lock"
 flock 9
 if [[ ! -x $LOCAL/envs/promptcraft/bin/python || ! -x $LOCAL/envs/vllm/bin/vllm
-      || "$(cat "$LOCAL/envs/.archive" 2>/dev/null)" != "$(basename "$ARCHIVE")" ]]; then
-  [[ -f $ARCHIVE ]] || { flock -u 9; echo "missing $ARCHIVE: run 'sbatch scripts/setup_envs.sh' first" >&2; return 1; }
-  echo "unpacking $ARCHIVE to $LOCAL ..."
-  rm -rf "$LOCAL/envs" && tar -xf "$ARCHIVE" -C "$LOCAL"
-  basename "$ARCHIVE" > "$LOCAL/envs/.archive"
+      || "$(cat "$LOCAL/envs/.archive" 2>/dev/null)" != "$(basename "$ENV_TAR")" ]]; then
+  [[ -f $ENV_TAR ]] || { flock -u 9; echo "missing $ENV_TAR: run 'sbatch scripts/setup_envs.sh' first" >&2; return 1; }
+  echo "unpacking $ENV_TAR to $LOCAL ..."
+  rm -rf "$LOCAL/envs" && tar -xf "$ENV_TAR" -C "$LOCAL"
+  basename "$ENV_TAR" > "$LOCAL/envs/.archive"
 fi
 flock -u 9
 export PY=$LOCAL/envs/promptcraft/bin/python
