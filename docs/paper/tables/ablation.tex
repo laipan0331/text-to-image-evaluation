@@ -2,7 +2,7 @@
 \centering
 \small
 \setlength{\tabcolsep}{3.5pt}
-\begin{tabular}{llcccccc}
+\resizebox{\columnwidth}{!}{\begin{tabular}{llcccccc}
 \toprule
 Cond. & Guards & Pass & All-pass & Aesth. & Lat. (s) & Out of range & Repeats \\
 \midrule
@@ -22,7 +22,7 @@ D & none & 0.833 & 0.720 & 5.05 & 17.2 & 100\% & 42\% \\
 D & clamp & 0.768 & 0.593 & 5.40 & 12.9 & 100\% & 74\% \\
 D & +reseed & 0.825 & 0.660 & 5.39 & 12.2 & 100\% & 72\% \\
 \bottomrule
-\end{tabular}
+\end{tabular}}
 \caption{Tool-side guard ablation (agent: Qwen2.5-VL-3B). \emph{none}: the composer's steps, CFG and negative prompt reach the diffusion model unchecked; \emph{clamp}: they are clamped to the model's valid range; \emph{+reseed}: a round that repeats an earlier one is given a fresh seed. Out of range: rounds whose \emph{requested} settings violate the range. Repeats: retry rounds whose proposal is identical to the previous round's.}
 \label{tab:ablation}
 \end{table}

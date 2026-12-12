@@ -90,16 +90,16 @@ def gain_table(gain: dict) -> str:
                     continue
                 lo, hi = g["ci95"]
                 mark = r"$^\dagger$" if lo > 0 or hi < 0 else ""
-                cells.append(f"{g['mean_gain']:+.3f}{mark}".replace("-", "$-$").replace("+", "$+$"))
+                cells.append(f"{round(g['mean_gain'], 3) + 0.0:+.3f}{mark}".replace("-", "$-$").replace("+", "$+$"))
         if cat == "all":
             rows.append(r"\midrule")
         rows.append(f"{CAT_TEX[cat]} & " + " & ".join(cells) + r" \\")
     return "\n".join([
         r"\begin{table}[t]", r"\centering", r"\small", r"\setlength{\tabcolsep}{4pt}",
-        r"\begin{tabular}{lcccccc}", r"\toprule",
+        r"\resizebox{\columnwidth}{!}{\begin{tabular}{lcccccc}", r"\toprule",
         r" & \multicolumn{3}{c}{SDXL} & \multicolumn{3}{c}{SDXL-Turbo} \\",
         r"\cmidrule(lr){2-4}\cmidrule(lr){5-7}",
-        f"Category & {head} \\\\", r"\midrule", *rows, r"\bottomrule", r"\end{tabular}",
+        f"Category & {head} \\\\", r"\midrule", *rows, r"\bottomrule", r"\end{tabular}}",
         r"\caption{Paired gain in element pass rate over condition A on the same prompt and seed. "
         r"$^\dagger$: the 95\% bootstrap CI excludes 0.}",
         r"\label{tab:gain}", r"\end{table}", ""])
@@ -156,9 +156,9 @@ def ablation_table(variants: list[tuple[str, list[dict]]]) -> tuple[str, dict]:
     rows[-1] = r"\bottomrule"
     tex = "\n".join([
         r"\begin{table}[t]", r"\centering", r"\small", r"\setlength{\tabcolsep}{3.5pt}",
-        r"\begin{tabular}{llcccccc}", r"\toprule",
+        r"\resizebox{\columnwidth}{!}{\begin{tabular}{llcccccc}", r"\toprule",
         r"Cond. & Guards & Pass & All-pass & Aesth. & Lat. (s) & Out of range & Repeats \\", r"\midrule",
-        *rows, r"\end{tabular}",
+        *rows, r"\end{tabular}}",
         r"\caption{Tool-side guard ablation (agent: Qwen2.5-VL-3B). \emph{none}: the composer's steps, CFG and "
         r"negative prompt reach the diffusion model unchecked; \emph{clamp}: they are clamped to the model's valid "
         r"range; \emph{+reseed}: a round that repeats an earlier one is given a fresh seed. "
@@ -181,17 +181,19 @@ def scale_table(small: list[dict], large: list[dict], names=("3B", "7B")) -> tup
         cells = []
         for name in names:
             s = sums[name].get(f"{c}/{m}")
-            cells += [f2(s and s["element_pass_rate"], 3), f2(s and s["prompt_all_pass_rate"], 3),
-                      f2(s and s["loop_minus_eval_pass_rate"], 3) if c in "CD" else "--"]
+            gap = f2(s and s["loop_minus_eval_pass_rate"], 3) if c in "CD" else "--"
+            gap = gap.replace("-", "$-$", 1) if gap.startswith("-0") else gap
+            cells += [f2(s and s["element_pass_rate"], 3), f2(s and s["prompt_all_pass_rate"], 3), gap]
         rows.append(f"{COND_TEX[c]} & " + " & ".join(cells) + r" \\")
     tex = "\n".join([
         r"\begin{table}[t]", r"\centering", r"\small", r"\setlength{\tabcolsep}{4pt}",
-        r"\begin{tabular}{lcccccc}", r"\toprule",
+        r"\resizebox{\columnwidth}{!}{\begin{tabular}{lcccccc}", r"\toprule",
         rf" & \multicolumn{{3}}{{c}}{{Agent {names[0]}}} & \multicolumn{{3}}{{c}}{{Agent {names[1]}}} \\",
         r"\cmidrule(lr){2-4}\cmidrule(lr){5-7}",
         r"Condition & Pass & All-pass & Gap & Pass & All-pass & Gap \\", r"\midrule", *rows,
-        r"\bottomrule", r"\end{tabular}",
-        rf"\caption{{Agent size on SDXL-Turbo ({len(ids)} prompts, 15 per category). Gap: in-loop judge pass rate "
+        r"\bottomrule", r"\end{tabular}}",
+        rf"\caption{{Agent size on SDXL-Turbo: the first 15 prompts of each category that both runs scored "
+        rf"({len(ids)} prompts). Gap: in-loop judge pass rate "
         r"minus evaluation-judge pass rate on the final image (positive = the agent's own judge is more lenient).}",
         r"\label{tab:scale}", r"\end{table}", ""])
     return tex, {"n_prompts": len(ids), **sums}
