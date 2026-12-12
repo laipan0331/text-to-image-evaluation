@@ -54,7 +54,7 @@ def main():
     # bands
     ax.add_patch(FancyBboxPatch((25.5, 26), 74, 22, boxstyle="round,pad=0,rounding_size=1.5",
                                 fc=AGENT_BG, ec="none", zorder=0))
-    ax.text(26.8, 46.0, "Agent loop (ReAct): up to 4 rounds; early stop on all-pass or no gain in 2 rounds", fontsize=6.0, color=ACCENT, weight="bold", va="center")
+    ax.text(26.8, 46.0, "Agent loop (ReAct, up to 4 rounds)", fontsize=6.0, color=ACCENT, weight="bold", va="center")
     ax.add_patch(FancyBboxPatch((0.5, 0.5), 99, 21.5, boxstyle="round,pad=0,rounding_size=1.5",
                                 fc=OFFLINE_BG, ec="none", zorder=0))
     ax.text(1.8, 20.3, "Offline: benchmark and knowledge", fontsize=6.2,
@@ -84,7 +84,7 @@ def main():
     # offline path
     bank = box(ax, 1.5, 4, 13, 12, "Prompt bank", "150 prompts,\n5 categories,\nchecklists, seeds")
     prof = box(ax, 16.4, 4, 10.4, 12, "Profile", "cond. A pass\nrates by kind\nand count")
-    kb = box(ax, 28.5, 4, 12.5, 12, "Knowledge base", "22 guidelines,\nprofile notes,\nfailure→fix cases")
+    kb = box(ax, 28.2, 4, 16, 12, "Knowledge base", "22 guidelines,\nprofile notes,\nfailure→fix cases")
     evalj = box(ax, 50, 4, 16, 12, "Evaluation", "InternVL3-8B judge,\nCLIPScore, LAION\naesthetic; cond. A-D")
     logs = box(ax, 70, 4, 14, 12, "Log store", "JSONL: prompt,\nparams, verdicts,\nretrieved docs")
     harvest = box(ax, 86.5, 4, 12, 12, "Harvest", "failure → fix\npairs from logs")
