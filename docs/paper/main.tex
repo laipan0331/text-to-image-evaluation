@@ -16,8 +16,6 @@
 \usepackage{enumitem}
 \setlist{nosep,leftmargin=*}
 
-% numbers that still depend on the final (+reseed) run are marked in red
-\newcommand{\TODO}[1]{\textcolor{red}{[#1]}}
 
 \title{\vspace{-1.2em}\Large\bfseries PromptCraft: An Evaluation-Driven Agentic Chatbot for Text-to-Image Creation}
 \author{Panpan Lai\\MS in Information Systems, Northeastern University\\\texttt{lai.pa@northeastern.edu}}
@@ -34,14 +32,16 @@ PromptCraft, a chatbot that turns a user's multi-turn request into a checklist o
 generates an image, checks every element with a multimodal judge, and rewrites only what failed, with
 retrieval of prompting guidelines and of a model-capability profile computed from our own benchmark.
 The system runs entirely on open-weight models on one 32\,GB GPU. On a 150-prompt benchmark in five
-categories, with a separate evaluation judge from a different model family, neither a one-shot LLM
-rewrite nor the agent loop with a 3B agent beat direct prompting on SDXL or SDXL-Turbo
-\TODO{update with the final run}. The logs show why: rewriting dilutes object counts, the small
-in-loop judge accepts images that the evaluation judge rejects, retrieved advice prompted the agent to
-request sampler settings outside the model's valid range, and most retries repeated the previous
-round exactly. Two tool-side guards---clamping sampler settings and reseeding repeated
-rounds---address the last two failure modes \TODO{effect}. A 7B agent closes the gap to direct
-prompting on SDXL-Turbo. We release the code, benchmark, per-round logs and a Gradio chat front end.
+categories, scored by an evaluation judge from a different model family, direct prompting is a strong
+baseline: a one-shot LLM rewrite never beats it, and a first version of the agent with a 3B model was
+worse. Per-round logs show why: rewriting dilutes object counts, the small in-loop judge accepts images
+that the evaluation judge rejects, the agent requested sampler settings outside the model's valid range,
+and most retries repeated the previous round exactly, reproducing the same image. Two tool-side
+guards---clamping sampler settings and reseeding repeated rounds---bring the 3B agent without retrieval
+level with direct prompting (0.752 vs.\ 0.744 element pass rate on SDXL, 0.825 vs.\ 0.816 on
+SDXL-Turbo), with a significant gain on spatial relations; with a 7B agent the loop gains 4.5 points on
+SDXL-Turbo (not significant at 75 prompts). Retrieval still hurts the 3B agent but not the 7B one. We
+release the code, benchmark, per-round logs and a Gradio chat front end.
 \end{abstract}
 
 % =====================================================================
@@ -76,8 +76,8 @@ generators, using an evaluation judge from a different model family than the age
 Our contributions are: (i)~an element-level, judge-driven agent with an evaluation-fed knowledge base;
 (ii)~a controlled evaluation of four conditions on 150 prompts and two generators, with paired
 bootstrap confidence intervals; (iii)~a diagnosis, from per-round logs, of why a small open-weight
-agent does not beat direct prompting, and two tool-side guards that address part of it; and (iv)~an
-open, reproducible implementation that runs on a single 32\,GB GPU.
+agent at first did worse than direct prompting, and two tool-side guards that bring it level; and
+(iv)~an open, reproducible implementation that runs on a single 32\,GB GPU.
 
 % =====================================================================
 \section{Related Work}
@@ -129,7 +129,7 @@ the applied settings, so agent failures can be traced to their cause. The logs l
 \texttt{generate\_image} tool: \emph{clamping} sampler settings to each model's valid range, and
 \emph{reseeding} a round whose proposal is identical to an earlier one, since deterministic generation
 would only reproduce the earlier image. Both are enforced at the tool boundary, not requested in the
-prompt, because the agent ignored a retrieved guideline that stated the valid range.
+prompt, because the agent violated the valid range although its knowledge base stated it.
 
 \paragraph{(4) Judge separation and leniency analysis.} The in-loop judge (the agent's own model) and the
 evaluation judge (InternVL3-8B~\cite{zhu2025internvl3}) come from different model families, so the
@@ -275,14 +275,15 @@ verifies the served model before a stage starts.
 
 \input{tables/main.tex}
 
-\paragraph{Main comparison.} Table~\ref{tab:main} gives the results. Direct prompting (A) has the
-highest element pass rate on both generators: 0.744 on SDXL and 0.816 on SDXL-Turbo. The one-shot
-rewrite (B) is slightly lower (0.728 and 0.786), and so is the agent without retrieval (D,
-\TODO{0.735 / 0.768}). The agent with retrieval (C) is the weakest (\TODO{0.668 / 0.707}); on
-SDXL-Turbo its paired gain over A is \TODO{$-0.114$ [$-0.178$, $-0.048$]}, the only overall difference
-whose CI excludes zero. The agent conditions cost 13--30\,s per request against 0.5--9\,s for A, and
-1.5--2.5k LLM tokens. SDXL-Turbo follows instructions better than SDXL on this benchmark at one
-seventeenth of the latency.
+\paragraph{Main comparison.} Table~\ref{tab:main} gives the results of the final system (both guards).
+Direct prompting (A) is a strong baseline: 0.744 element pass rate on SDXL and 0.816 on SDXL-Turbo. The
+one-shot rewrite (B) is slightly below it on both generators (0.728 and 0.786). The agent without
+retrieval (D) is level with or slightly above A (0.752 and 0.825; paired gains $+0.008$ and $+0.009$,
+CIs include zero) and has the best all-pass rate on SDXL. The agent with retrieval (C) is below A
+(0.703 and 0.725); on SDXL-Turbo its paired gain is $-0.095$ [$-0.157$, $-0.034$], the only overall
+difference whose CI excludes zero. The loop is expensive: 11--27\,s and 1.5--2.4k LLM tokens per request,
+against 0.5--9\,s for A. SDXL-Turbo follows these instructions better than SDXL at one seventeenth of the
+latency.
 
 \begin{figure*}[t]
 \centering
@@ -294,93 +295,108 @@ CIs over the 30 prompts of each category (150 for \emph{All}). Exact values in T
 
 \input{tables/gain.tex}
 
-\paragraph{By category.} Figure~\ref{fig:gain} and Table~\ref{tab:gain} break the gains down.
-\emph{Counting} drops under every rewriting condition (e.g.\ B on SDXL-Turbo: $-0.167$
-[$-0.300$, $-0.033$]). The agent without retrieval gains on \emph{spatial} relations on SDXL
-(\TODO{$+0.056$}) and \TODO{on color binding}. \emph{Text rendering} and \emph{compound} prompts show no
-reliable gain. Phase~1 predicted the largest gains for color binding and spatial relations and little
-for text and large counts; the direction for spatial and color holds for D, but the gains are small and
-counting gets worse rather than staying flat.
+\paragraph{By category.} Figure~\ref{fig:gain} and Table~\ref{tab:gain} break the gains down. The agent
+without retrieval gains on \emph{spatial} relations on SDXL ($+0.089$ [$+0.011$, $+0.178$]) and on
+\emph{color binding} on SDXL-Turbo ($+0.067$ [$0.000$, $+0.150$]). \emph{Counting} drops under every
+rewriting condition (B on SDXL-Turbo: $-0.167$ [$-0.300$, $-0.033$]; C: $-0.321$), and C also loses on
+\emph{compound} prompts on SDXL-Turbo. Text rendering shows no reliable change. Phase~1 predicted the
+largest gains for color binding and spatial relations and little for text and large counts; the first
+part holds for D, but counting gets worse rather than staying flat.
 
 \subsection{Guard ablation}
 \label{sec:ablation}
 \input{tables/ablation.tex}
 
-Table~\ref{tab:ablation} compares the three guard variants. Without guards, the 3B composer requested
-out-of-range settings in 80\% (SDXL) and 91\% (Turbo) of C's rounds, but in only 5\% of D's rounds on
-SDXL: the retrieved notes about steps and guidance prompted the composer to tune them, typically to
-CFG~10, even though a retrieved guideline stated the valid range. On Turbo, D also asked for 20--50 steps
-at CFG~7 in every round. Clamping restored Turbo's aesthetic score (C: 4.94$\rightarrow$5.37;
-D: 5.05$\rightarrow$5.40) and cut latency by a quarter, but it lowered D's pass rate on Turbo
-(0.833$\rightarrow$0.768): high CFG trades image quality for prompt adherence even on a distilled model.
-Clamping also made rounds more alike---once out-of-range requests map to the same applied setting, 74--77\%
-of Turbo retries were identical to the previous round, and identical inputs reproduce the same image.
-The reseed guard \TODO{result}.
+Table~\ref{tab:ablation} compares the three guard variants on the 3B agent.
+
+\emph{Clamp.} Without guards, the composer requested out-of-range settings in 80\% (SDXL) and 91\%
+(Turbo) of C's rounds, typically CFG~10, but in only 5\% of D's rounds on SDXL: with retrieval the
+composer tuned the sampler far more often, although the valid ranges are part of its knowledge base. On
+Turbo, D also asked for 20--50 steps at CFG~7 in every round. Clamping restored Turbo's aesthetic score
+(C: 4.94$\rightarrow$5.37; D: 5.05$\rightarrow$5.40) and cut latency by a quarter, but it lowered D's pass
+rate on Turbo (0.833$\rightarrow$0.768): high CFG trades image quality for adherence even on a distilled
+model. Clamping also made rounds more alike: once different out-of-range requests map to the same applied
+setting, 74--77\% of Turbo retries repeated the previous round exactly, and deterministic generation then
+reproduces the same image.
+
+\emph{Reseed.} Giving repeated rounds a fresh seed raised every agent condition: D to 0.752 (SDXL) and
+0.825 (Turbo), recovering the adherence lost to clamping while keeping its aesthetic and latency gains,
+and C to 0.703 and 0.725. The composer still proposes the same action in 41--72\% of retries (the
+\emph{Repeats} column); the guard turns those wasted rounds into new samples.
 
 \input{tables/scale.tex}
 
 \subsection{Agent size}
-Table~\ref{tab:scale} compares the 3B and 7B agents on the same 75 SDXL-Turbo prompts (condition A and
-the evaluation judge are shared). With the 7B agent, D matches direct prompting
-(\TODO{0.801 vs.\ 0.797}) and C improves (\TODO{0.676$\rightarrow$0.710}), while B becomes slightly worse.
-The 7B composer requested out-of-range settings far less often (\TODO{17\%} of C's rounds, \TODO{0\%} of
-D's), and its in-loop judge is \emph{stricter} than the evaluation judge (negative gap), so it uses more
-rounds (\TODO{2.5} vs.\ 1.5) instead of stopping after the first.
+Table~\ref{tab:scale} compares the 3B and 7B agents, both with the guards, on the same 74 SDXL-Turbo
+prompts (condition A and the evaluation judge are shared). With the 7B agent both loop conditions beat
+direct prompting: C 0.843 and D 0.841 vs.\ 0.797 (paired gains $+0.046$ [$-0.036$, $+0.132$] and $+0.044$
+[$-0.014$, $+0.108$]; not significant at this sample size), and the all-pass rate rises from 0.703 to
+0.784. Retrieval no longer hurts: C goes from 0.687 with the 3B agent to 0.843. The 7B composer requested
+out-of-range settings in 14\% of C's rounds and none of D's, and its in-loop judge is \emph{stricter}
+than the evaluation judge (negative gap), so it keeps iterating (2.5 rounds vs.\ 1.5) instead of stopping
+after a lenient first verdict. Only B, which has no loop, gets slightly worse with the larger model.
 
 \subsection{Case studies}
 \label{sec:cases}
 \paragraph{Count dilution.} For ``7 books in a park'', B wrote ``7 books scattered on a grassy park bench,
 with a serene lake in the background, vibrant colors, soft lighting, realistic style''; the evaluation
 judge counted 5 books. B's prompts are twice as long as the requests (18--24 vs.\ 9 words), and the added
-scene detail competes with the count for the model's attention.
+scene detail competes with the count.
 
 \paragraph{Lenient in-loop judge.} For ``4 apples on a white background'' (D, SDXL), the 3B judge replied
 ``There are exactly four apples visible'' and the loop stopped after round~1; the evaluation judge saw
-more than four. In \TODO{65 of 300} D runs the in-loop judge declared every element satisfied while the
-evaluation judge did not, most often for counting and compound prompts; the loop never got to repair
-them.
+more than four. Of the 526 runs of C and D that stopped because the in-loop judge declared every element
+satisfied, the evaluation judge disagreed on 192 (37\%), most often for compound (67), counting (46) and
+spatial (40) prompts. The loop never gets a chance to repair these.
 
-\paragraph{Repair by resampling.} For ``a shop window with the text `MIRROR CITY''' (D, SDXL), rounds 1
-and 2 used the same prompt and failed on spelling; round 3 kept the prompt but raised the steps from 20 to
-50, and the text came out right. Across the logs, \TODO{32 of 45} repairs (best round after round~1)
-changed the wording and \TODO{10} changed only the sampler settings.
+\paragraph{Repair by resampling.} For ``a green hat next to a purple bird in a cozy room'' (D,
+SDXL-Turbo), direct prompting swapped the colors. The composer's round~2 proposal was identical to round~1;
+the reseed guard moved it to a new seed, and both colors came out right. Of the 110 runs whose best round
+came after round~1, 65 differ from the previous round only in the seed, 37 in the wording and 7 in the
+sampler settings.
 
-\paragraph{Out-of-range request.} In C on SDXL-Turbo the composer typically answered a failed count with
-``steps: 50, guidance: 10'' and a negative prompt, citing the retrieved advice that ``raising guidance can
-help adherence''---advice written for SDXL. With the clamp, the request runs at 4 steps and CFG~0.
+\paragraph{Out-of-range request.} For ``4 apples on a white background'' (C, SDXL-Turbo), the composer
+reasoned that counting above three instances is unreliable---a note from its knowledge base---and asked for 20 steps at
+CFG~10. Turbo is distilled for at most 4 steps without guidance; the clamp ran the round at 4 steps and
+CFG~0.
 
 % =====================================================================
 \section{Discussion}
 \label{sec:discussion}
 
-\paragraph{Why direct prompting is hard to beat here.} The benchmark requests are short, explicit and
-already in the form diffusion models handle best. A rewrite can only add words, and added scene detail
-hurts exactly the properties the benchmark measures, counting above all. Rewriting should help more on
-vague or conversational requests, which is where the chatbot is used but not what this benchmark tests.
+\paragraph{Why direct prompting is hard to beat.} The benchmark requests are short, explicit and already in
+the form diffusion models handle best. A rewrite can only add words, and added scene detail hurts exactly
+what the benchmark measures, counting above all. Rewriting should matter more for vague or conversational
+requests, which is where the chatbot is used but not what this benchmark tests.
 
-\paragraph{The loop is only as good as its judge.} The element loop can repair only what its judge
-reports as failed. The 3B judge over-reports success (gap \TODO{0.10--0.20}), so most runs stop after
-the first round, and the agent then behaves like a one-shot rewrite with extra cost. The 7B agent's
-stricter judge keeps the loop running and recovers direct-prompting quality. A practical design is
-therefore to spend model capacity on the judge first; in the chatbot, the per-element verdicts shown to
-the user make the judge's mistakes visible and correctable.
+\paragraph{Much of the loop's value is judged resampling.} Most successful repairs changed only the seed.
+For a fixed prompt, diffusion samples vary widely in whether they satisfy a count or a relation, so a loop
+that draws another sample and keeps the one its judge prefers is a form of best-of-$n$ selection. This is
+useful---it is what lifted D above A---but it means the gains depend on the judge's ability to tell
+samples apart more than on the composer's rewriting.
 
-\paragraph{Retrieval can hurt a small agent.} Retrieval gave the composer more to act on, and a 3B model
-acted on all of it: it tuned sampler settings, added negative prompts (23\% of C's first rounds vs.\
-none in D) and wrote longer prompts (20 vs.\ 14 words). Knowledge meant for one model (SDXL's guidance
-advice) was applied to another (Turbo). Filtering by model was not enough; retrieved documents need
-to be short, model-specific and phrased as constraints rather than options.
+\paragraph{The loop is only as good as its judge.} The 3B in-loop judge passes final images 11--24 points
+more often than the evaluation judge, so in 37\% of its all-pass stops the loop quits on a failed image.
+The 7B judge errs in the other direction (stricter than the evaluation judge), keeps iterating, and is the
+setting where the loop beats direct prompting. A practical design is to spend model capacity on the judge
+first; in the chatbot, the per-element verdicts shown to the user make the judge's mistakes visible.
 
-\paragraph{Guard the tool, not the prompt.} The valid range was in the retrieved context and the agent
-still violated it. Constraints that matter for correctness belong in the tool, where they are enforced
-and logged, not in the prompt, where they are suggestions. The same holds for determinism: an agent
-that proposes the same action twice should not be allowed to waste a round on it. \TODO{reseed takeaway}
+\paragraph{Retrieval needs a capable reader.} With the 3B agent, retrieval made the composer change more:
+it requested out-of-range settings in 80--90\% of rounds (vs.\ 5\% without retrieval on SDXL), added
+negative prompts to 23\% of first rounds (none without retrieval), including on Turbo where they have no
+effect, and wrote longer prompts (20 vs.\ 14 words). With the 7B agent, C and D are level (0.843 vs.\ 0.841): the same knowledge base no longer hurts. Retrieved documents for small agents should be few, model-specific and phrased
+as constraints rather than options.
 
-\paragraph{Evaluation design mattered.} Separating the judges and logging requested settings exposed
-failures that a single-judge, final-score evaluation would have hidden: with the agent's own judge as
-evaluator, condition C would have reported \TODO{0.86--0.89} pass rate instead of \TODO{0.67--0.71}. An
-earlier run also showed that infrastructure faults (a dead LLM server) silently produced template
-prompts; failing fast on endpoint errors was necessary for valid numbers.
+\paragraph{Guard the tool, not the prompt.} The valid ranges were in the knowledge base and the agent still
+violated them, and it proposed the same action again in up to 72\% of retries although it saw the
+previous rounds. Both failures were fixed only when the tool enforced the constraint. Constraints that
+matter for correctness belong in the tool, where they are enforced and logged, not in the prompt, where
+they are suggestions.
+
+\paragraph{Evaluation design mattered.} Separate judges and logged requests exposed failures that a
+single-judge evaluation would have hidden: scored by its own judge, condition C would report 0.94--0.96
+pass rate instead of 0.70--0.73. An earlier run also showed that a dead LLM server silently produced
+template prompts; failing fast on endpoint errors was necessary for valid numbers.
 
 % =====================================================================
 \section{Limitations}
@@ -401,6 +417,10 @@ comparison covers only SDXL-Turbo and 75 prompts, so it indicates a trend rather
 \paragraph{Post-hoc design changes.} Both guards were introduced after inspecting earlier runs on the
 same benchmark, so the final configuration is not from a pre-registered design; we report every variant
 to make this visible.
+
+\paragraph{Missing baseline.} Since many repairs come from resampling, the natural control is
+best-of-$n$ sampling of the unchanged request with the same in-loop judge and the same number of samples.
+We did not run it, so we cannot say how much of the loop's gain needs the composer at all.
 
 \paragraph{Metrics and retrieval.} CLIPScore truncates text at 77 tokens and is weakly sensitive to counts
 and relations; the LAION predictor is a coarse signal for posters and text-heavy images. Retrieval is

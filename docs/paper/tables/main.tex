@@ -6,16 +6,16 @@
 Condition & Element pass rate [95\% CI] & All-pass & CLIPScore & Aesthetic & Rounds & Latency (s) & LLM tokens \\
 \midrule
 \multicolumn{8}{l}{\textit{SDXL}} \\
-A: direct & \textbf{0.744} [0.681, 0.801] & 0.593 & 0.878 & 5.54 & 1.00 & 8.7 & 0 \\
+A: direct & 0.744 [0.681, 0.801] & 0.593 & 0.878 & 5.54 & 1.00 & 8.7 & 0 \\
 B: one-shot rewrite & 0.728 [0.667, 0.788] & 0.567 & 0.865 & 5.62 & 1.00 & 10.3 & 139 \\
-C: agent + RAG & 0.668 [0.603, 0.730] & 0.513 & 0.849 & 5.52 & 1.57 & 26.8 & 2534 \\
-D: agent, no RAG & 0.735 [0.675, 0.796] & 0.573 & 0.880 & 5.52 & 1.61 & 29.7 & 2236 \\
+C: agent + RAG & 0.703 [0.641, 0.765] & 0.560 & 0.857 & 5.52 & 1.49 & 24.3 & 2406 \\
+D: agent, no RAG & \textbf{0.752} [0.691, 0.812] & 0.600 & 0.885 & 5.50 & 1.54 & 27.2 & 2131 \\
 \midrule
 \multicolumn{8}{l}{\textit{SDXL-Turbo}} \\
-A: direct & \textbf{0.816} [0.765, 0.868] & 0.693 & 0.870 & 5.47 & 1.00 & 0.5 & 0 \\
+A: direct & 0.816 [0.765, 0.868] & 0.693 & 0.870 & 5.47 & 1.00 & 0.5 & 0 \\
 B: one-shot rewrite & 0.786 [0.734, 0.841] & 0.647 & 0.856 & 5.48 & 1.00 & 1.8 & 130 \\
-C: agent + RAG & 0.707 [0.647, 0.767] & 0.514 & 0.847 & 5.37 & 1.51 & 12.6 & 1815 \\
-D: agent, no RAG & 0.768 [0.712, 0.821] & 0.593 & 0.862 & 5.40 & 1.55 & 12.9 & 1550 \\
+C: agent + RAG & 0.725 [0.666, 0.782] & 0.527 & 0.849 & 5.40 & 1.42 & 10.9 & 1708 \\
+D: agent, no RAG & \textbf{0.825} [0.775, 0.871] & 0.660 & 0.867 & 5.39 & 1.53 & 12.2 & 1547 \\
 \bottomrule
 \end{tabular}
 \caption{Main results on the 150-prompt benchmark (agent: Qwen2.5-VL-3B; evaluation judge: InternVL3-8B). Element pass rate and all-pass rate come from the evaluation judge; the CI is a 95\% bootstrap over prompts. Best pass rate per model in bold. Latency is wall-clock time per request, including LLM calls.}
