@@ -8,3 +8,4 @@ outputs/
 *.log
 *.egg-info/
 .pytest_cache/
+promptcraft_paper_overleaf.zip
