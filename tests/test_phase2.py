@@ -208,3 +208,13 @@ def test_judge_sees_current_requirements_not_contradicting_history():
     assert judge_request("a blue cup") == "a blue cup"
     told = judge_request(TURN_SEP.join(["a blue cup next to a book", "now make the cup red"]))
     assert "now make the cup red" in told and "blue" not in told
+
+
+def test_parser_drops_the_color_from_the_object_name():
+    from t2i_eval.req_parser import normalize_checklist
+
+    cl = normalize_checklist({"objects": [{"name": "Red cup", "count": 1, "color": "red"},
+                                          {"name": "yellow umbrella", "count": 2, "color": "Yellow"},
+                                          {"name": "book", "count": 1, "color": "green"}]})
+    assert [(o["name"], o["color"]) for o in cl["objects"]] == [("cup", "red"), ("umbrella", "yellow"),
+                                                                 ("book", "green")]

@@ -38,9 +38,11 @@ def normalize_checklist(d: dict) -> dict:
                 count = max(int(o.get("count") or 1), 1)
             except (TypeError, ValueError):
                 count = 1
-            color = o.get("color")
-            out["objects"].append({"name": str(o["name"]).strip().lower(), "count": count,
-                                   "color": str(color).strip().lower() if color else None})
+            color = str(o.get("color") or "").strip().lower() or None
+            name = str(o["name"]).strip().lower()
+            if color and name.startswith(color + " "):  # "red cup" + red -> "cup": no "the red cup is red" check
+                name = name[len(color) + 1:].strip() or name
+            out["objects"].append({"name": name, "count": count, "color": color})
     for r in d.get("relations") or []:
         if isinstance(r, dict) and all(str(r.get(k) or "").strip() for k in ("subject", "relation", "object")):
             out["relations"].append({k: str(r[k]).strip().lower() for k in ("subject", "relation", "object")})
