@@ -39,8 +39,8 @@ that the evaluation judge rejects, the agent requested sampler settings outside 
 and most retries repeated the previous round exactly, reproducing the same image. Two tool-side
 guards---clamping sampler settings and reseeding repeated rounds---bring the 3B agent without retrieval
 level with direct prompting (0.752 vs.\ 0.744 element pass rate on SDXL, 0.825 vs.\ 0.816 on
-SDXL-Turbo), with a significant gain on spatial relations; with a 7B agent the loop gains 4.5 points on
-SDXL-Turbo (not significant at 75 prompts). Retrieval still hurts the 3B agent but not the 7B one. We
+SDXL-Turbo), with a significant gain on spatial relations; with a 7B agent the loop gains 4--5 points on
+SDXL-Turbo (not significant on 74 prompts). Retrieval still hurts the 3B agent but not the 7B one. We
 release the code, benchmark, per-round logs and a Gradio chat front end.
 \end{abstract}
 
@@ -154,7 +154,8 @@ extend the knowledge base.}
 \end{figure*}
 
 Figure~\ref{fig:system} shows the implemented system. \emph{Parser}: an LLM turns the user's turns into
-the checklist; later turns are merged into the same request. \emph{Retriever}: TF-IDF cosine similarity
+the checklist; later turns edit the same checklist, and the judge and explainer see the current checklist
+and the latest message rather than the whole conversation, whose earlier turns may contradict it. \emph{Retriever}: TF-IDF cosine similarity
 between the failing elements and each document, filtered by element kind and target model.
 \emph{Composer}: given the checklist, the elements to fix, retrieved knowledge and all earlier rounds
 with their verdicts, it returns a short thought, a prompt, a negative prompt, optional step and CFG
@@ -265,9 +266,10 @@ judge's pass rate minus the evaluation judge's on the same final image.
 and usability study planned in Phase~1 with case studies drawn from the per-round logs.
 
 \paragraph{Implementation.} Python (diffusers, transformers, scikit-learn) with a Gradio front end and
-31 offline unit tests. Experiments ran on Northeastern's Explorer cluster, one NVIDIA V100-SXM2 (32\,GB)
+34 offline unit tests. Experiments ran on Northeastern's Explorer cluster, one NVIDIA V100-SXM2 (32\,GB)
 per job; only one vLLM server runs at a time, and each job gets its own ports and a health check that
-verifies the served model before a stage starts.
+verifies the served model before a stage starts. The demo video was recorded on Kaggle (2$\times$T4) with
+the same models and settings, because Explorer's compute nodes were shut down in the week of submission.
 
 % =====================================================================
 \section{Results}
@@ -429,7 +431,8 @@ benchmark, and the capability profile comes from the same prompt bank.
 
 \paragraph{Agent design and user study.} The agent takes one fixed action per round
 (\texttt{generate\_image}); it does not choose among tools. The requirement parser depends on the LLM
-following a JSON schema. The chat interface was tested by the author only; there is no usability study.
+following a JSON schema; the 3B parser sometimes invented elements (a text element ``a'' from ``a red
+apple''), so text elements are kept only when the user asks for text. The chat interface was tested by the author only; there is no usability study.
 
 \small
 \bibliographystyle{plainnat}
